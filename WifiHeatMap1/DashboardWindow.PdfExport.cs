@@ -72,6 +72,7 @@ namespace WifiHeatMap1
                 double scale = _mapUnitsPerMeter;
                 double width = _floorPlan.Width;
                 double height = _floorPlan.Height;
+                var floorPlanSnapshot = _floorPlan;
 
                 PdfReportData report = new()
                 {
@@ -129,7 +130,7 @@ namespace WifiHeatMap1
 
                     RouterOptimizationResult result = await Task.Run(() =>
                         RouterOptimizer.FindBest(width, height, walls,
-                            scale, threshold, router));
+                            scale, threshold, router, floorPlanSnapshot));
 
                     report.Optimization = new PdfOptimization
                     {
