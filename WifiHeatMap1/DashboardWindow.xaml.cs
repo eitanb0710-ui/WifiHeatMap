@@ -1361,6 +1361,7 @@ namespace WifiHeatMap1
             double scale = _mapUnitsPerMeter;
 
             Point? current = _routerPosition;
+            BitmapImage floorPlanSnapshot = _floorPlan!;
             int revision = _planningRevision;
 
             try
@@ -1373,7 +1374,8 @@ namespace WifiHeatMap1
                             snapshot,
                             scale,
                             threshold,
-                            current));
+                            current,
+                            floorPlanSnapshot));
 
                 // Do not apply an outdated result.
                 if (revision != _planningRevision ||
