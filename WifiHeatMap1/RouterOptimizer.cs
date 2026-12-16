@@ -71,58 +71,80 @@ namespace WifiHeatMap1
                     targetRssi)
                 : null;
 
+            // Evolutionary search with elitism, crossover and mutation.
+            const int populationSize = 32;
+            const int generations = 20;
+            const int eliteCount = 4;
+            Random random = new Random(42);
             Point best = default;
             double bestCoverage = -1;
             double bestMeanRssi = double.NegativeInfinity;
             int evaluated = 0;
 
-            for (int row = 0; row < candidateRows; row++)
+            bool Eligible(Point p)
             {
-                for (int col = 0;
-                     col < candidateColumns;
-                     col++)
+                foreach (WallSegment wall in walls)
+                    if (DistanceToSegment(p, wall.Start, wall.End)
+                        < 0.35 * mapUnitsPerMeter)
+                        return false;
+                return true;
+            }
+
+            var population = new List<(Point position, double coverage, double mean)>();
+
+            void AddCandidate(Point p)
+            {
+                if (!Eligible(p)) return;
+                var score = Evaluate(p, receivers, walls, mapUnitsPerMeter, targetRssi);
+                evaluated++;
+                population.Add((p, score.coverage, score.mean));
+                if (score.coverage > bestCoverage ||
+                    (score.coverage == bestCoverage && score.mean > bestMeanRssi))
                 {
-                    Point candidate = new(
+                    best = p;
+                    bestCoverage = score.coverage;
+                    bestMeanRssi = score.mean;
+                }
+            }
+
+            if (currentRouter is Point current &&
+                current.X >= 0 && current.X <= width &&
+                current.Y >= 0 && current.Y <= height)
+                AddCandidate(current);
+
+            // Preserve the original grid search as a reliable baseline.
+            for (int row = 0; row < candidateRows; row++)
+                for (int col = 0; col < candidateColumns; col++)
+                    AddCandidate(new Point(
                         (col + 0.5) * width / candidateColumns,
-                        (row + 0.5) * height / candidateRows);
+                        (row + 0.5) * height / candidateRows));
 
-                    // Avoid positions immediately on a wall.
-                    bool onWall = false;
+            for (int generation = 0; generation < generations && population.Count > 0; generation++)
+            {
+                population.Sort((a, b) =>
+                {
+                    int comparison = b.coverage.CompareTo(a.coverage);
+                    return comparison != 0 ? comparison : b.mean.CompareTo(a.mean);
+                });
+                var parents = population.GetRange(0, Math.Min(eliteCount, population.Count));
+                population = new List<(Point position, double coverage, double mean)>(parents);
+                double mutation = 0.15 * (1.0 - (double)generation / generations) + 0.005;
 
-                    foreach (WallSegment wall in walls)
-                    {
-                        if (DistanceToSegment(
-                            candidate,
-                            wall.Start,
-                            wall.End)
-                            < 0.35 * mapUnitsPerMeter)
-                        {
-                            onWall = true;
-                            break;
-                        }
-                    }
-
-                    if (onWall)
-                        continue;
-
-                    (double coverage, double mean) = Evaluate(
-                        candidate,
-                        receivers,
-                        walls,
-                        mapUnitsPerMeter,
-                        targetRssi);
-
-                    evaluated++;
-
-                    if (coverage > bestCoverage + 1e-9 ||
-                        (Math.Abs(coverage - bestCoverage)
-                            <= 1e-9 &&
-                         mean > bestMeanRssi))
-                    {
-                        best = candidate;
-                        bestCoverage = coverage;
-                        bestMeanRssi = mean;
-                    }
+                // Bounded attempts prevent an infinite loop on crowded floor plans.
+                for (int attempt = 0; attempt < populationSize * 5 &&
+                    population.Count < populationSize; attempt++)
+                {
+                    Point a = parents[random.Next(parents.Count)].position;
+                    Point b = parents[random.Next(parents.Count)].position;
+                    double mix = random.NextDouble();
+                    Point child = random.NextDouble() < 0.1
+                        ? new Point(random.NextDouble() * width, random.NextDouble() * height)
+                        : new Point(
+                            Math.Clamp(a.X * mix + b.X * (1 - mix) +
+                                (random.NextDouble() * 2 - 1) * width * mutation, 0, width),
+                            Math.Clamp(a.Y * mix + b.Y * (1 - mix) +
+                                (random.NextDouble() * 2 - 1) * height * mutation, 0, height));
+                    AddCandidate(child);
                 }
             }
 
