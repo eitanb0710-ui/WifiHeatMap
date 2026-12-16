@@ -22,7 +22,8 @@ namespace WifiHeatMap1
             IReadOnlyList<WallSegment> walls,
             double mapUnitsPerMeter,
             double targetRssi,
-            Point? currentRouter)
+            Point? currentRouter,
+            System.Windows.Media.Imaging.BitmapSource floorPlan)
         {
             if (width <= 0 ||
                 height <= 0 ||
@@ -32,6 +33,7 @@ namespace WifiHeatMap1
                     "Invalid floor plan or calibration.");
             }
 
+            var indoor = IndoorAreaMask.Detect(floorPlan, width, height, walls);
             double aspect = width / height;
 
             int candidateColumns = Math.Clamp(
@@ -56,11 +58,15 @@ namespace WifiHeatMap1
             {
                 for (int x = 0; x < sampleColumns; x++)
                 {
-                    receivers.Add(new Point(
+                    Point receiver = new Point(
                         (x + 0.5) * width / sampleColumns,
-                        (y + 0.5) * height / sampleRows));
+                        (y + 0.5) * height / sampleRows);
+                    if (indoor.Contains(receiver)) receivers.Add(receiver);
                 }
             }
+
+            if (receivers.Count == 0)
+                throw new InvalidOperationException("No indoor receiver points detected.");
 
             double? previous = currentRouter.HasValue
                 ? Score(
@@ -83,6 +89,7 @@ namespace WifiHeatMap1
 
             bool Eligible(Point p)
             {
+                if (!indoor.Contains(p)) return false;
                 foreach (WallSegment wall in walls)
                     if (DistanceToSegment(p, wall.Start, wall.End)
                         < 0.35 * mapUnitsPerMeter)
