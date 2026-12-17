@@ -237,56 +237,12 @@ namespace WifiHeatMap1
 
         public static Color RssiToColor(double rssi)
         {
-            if (rssi < -88)
-                return Colors.Transparent;
-
-            double norm = Math.Clamp(
-                (rssi + 88.0) / 58.0,
-                0.0,
-                1.0);
-
+            double norm = Math.Clamp((rssi + 88.0) / 58.0, 0.0, 1.0);
             const byte alpha = 160;
-
-            if (norm > 0.75)
-            {
-                double t = (norm - 0.75) / 0.25;
-
-                return Color.FromArgb(
-                    alpha,
-                    255,
-                    (byte)(255 * (1 - t)),
-                    0);
-            }
-
-            if (norm > 0.50)
-            {
-                double t = (norm - 0.50) / 0.25;
-
-                return Color.FromArgb(
-                    alpha,
-                    (byte)(255 * t),
-                    255,
-                    0);
-            }
-
-            if (norm > 0.25)
-            {
-                double t = (norm - 0.25) / 0.25;
-
-                return Color.FromArgb(
-                    alpha,
-                    0,
-                    255,
-                    (byte)(255 * (1 - t)));
-            }
-
-            double a = norm / 0.25;
-
-            return Color.FromArgb(
-                alpha,
-                0,
-                (byte)(255 * a),
-                255);
+            // Weak red, medium yellow, strong green.
+            byte red = (byte)Math.Round(255 * Math.Min(1.0, 2.0 * (1.0 - norm)));
+            byte green = (byte)Math.Round(255 * Math.Min(1.0, 2.0 * norm));
+            return Color.FromArgb(alpha, red, green, 0);
         }
     }
 }
