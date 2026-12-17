@@ -279,7 +279,10 @@
                                                  BorderBrush="#476075"/>
                                         <TextBlock Foreground="#AFC6D5" FontSize="11"
                                                    TextWrapping="Wrap" Margin="0,7,0,10"
-                                                   Text="Scores are calculated across the rectangular image, not a room-only mask."/>
+                                                   Text="Scores use AI-detected indoor areas and exclude recognized outdoor regions."/>
+                                        <Button x:Name="BtnAiPreview" Content="Show AI Detection"
+                                                Style="{StaticResource SecondaryButton}" Margin="0,0,0,8"
+                                                Click="BtnAiPreview_Click"/>
                                         <Button x:Name="BtnOptimize" Content="Find Best Router Position"
                                                 Style="{StaticResource PrimaryButton}"
                                                 Click="BtnOptimize_Click"/>
