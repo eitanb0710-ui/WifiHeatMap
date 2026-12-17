@@ -33,6 +33,23 @@ namespace WifiHeatMap1
             return indoor[y * Size + x];
         }
 
+        public BitmapSource Preview()
+        {
+            byte[] pixels = new byte[imageWidth * imageHeight * 4];
+            for (int y=0; y<imageHeight; y++)
+                for (int x=0; x<imageWidth; x++)
+                {
+                    bool inside = indoor[(y+offsetY)*Size+x+offsetX];
+                    int i=(y*imageWidth+x)*4;
+                    pixels[i+1]=inside ? (byte)220 : (byte)0;
+                    pixels[i+2]=inside ? (byte)0 : (byte)230;
+                    pixels[i+3]=100;
+                }
+            var bitmap=BitmapSource.Create(imageWidth,imageHeight,96,96,PixelFormats.Bgra32,null,pixels,imageWidth*4);
+            bitmap.Freeze();
+            return bitmap;
+        }
+
         public static IndoorAreaMask Detect(BitmapSource image,
             double width, double height, IReadOnlyList<WallSegment> walls)
         {
@@ -74,6 +91,7 @@ namespace WifiHeatMap1
             // CubiCasa5K: 21 junction channels, 12 room classes, 11 icon classes.
             // Exclude background (0), outdoor (1), wall (2), railing (8).
             bool[] mask = new bool[Size * Size];
+            bool[] barriers = new bool[Size * Size];
             for (int y = oy; y < oy + ih; y++)
                 for (int x = ox; x < ox + iw; x++)
                 {
@@ -82,6 +100,7 @@ namespace WifiHeatMap1
                         if (logits[0,21+k,y,x] > logits[0,21+best,y,x]) best = k;
                     // Require confident indoor classification rather than accepting
                     // a narrow win over the outdoor/background classes.
+                    barriers[y*Size+x] = best == 2 || best == 8;
                     float max = logits[0,21+best,y,x];
                     double sum = 0;
                     for (int k = 0; k < 12; k++)
@@ -107,9 +126,13 @@ namespace WifiHeatMap1
                     for (int dy=-1;dy<=1;dy++)
                         for (int dx=-1;dx<=1;dx++)
                             if (x+dx>=0 && x+dx<Size && y+dy>=0 && y+dy<Size)
-                                mask[(y+dy)*Size+x+dx]=false;
+                                {
+                                    mask[(y+dy)*Size+x+dx]=false;
+                                    barriers[(y+dy)*Size+x+dx]=true;
+                                }
                 }
             }
+            OutdoorLabelRecognition.Exclude(image, mask, barriers, iw, ih, ox, oy, Size);
             if (!mask.Any(v => v))
                 throw new InvalidOperationException("The neural network did not detect indoor rooms.");
             return new IndoorAreaMask(mask,width,height,iw,ih,ox,oy);
