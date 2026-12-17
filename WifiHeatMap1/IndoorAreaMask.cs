@@ -80,7 +80,14 @@ namespace WifiHeatMap1
                     int best = 0;
                     for (int k = 1; k < 12; k++)
                         if (logits[0,21+k,y,x] > logits[0,21+best,y,x]) best = k;
-                    mask[y*Size+x] = best >= 3 && best != 8;
+                    // Require confident indoor classification rather than accepting
+                    // a narrow win over the outdoor/background classes.
+                    float max = logits[0,21+best,y,x];
+                    double sum = 0;
+                    for (int k = 0; k < 12; k++)
+                        sum += Math.Exp(logits[0,21+k,y,x] - max);
+                    double confidence = 1.0 / sum;
+                    mask[y*Size+x] = best >= 3 && best != 8 && confidence >= 0.70;
                 }
 
             // Manual wall geometry remains authoritative: exclude its rasterized
