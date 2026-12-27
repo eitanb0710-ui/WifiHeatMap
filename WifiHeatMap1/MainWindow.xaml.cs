@@ -16,8 +16,6 @@ namespace WifiHeatMap1
     public partial class MainWindow : Window
     {
         private string _currentLang = "EN";
-        private const string ServerIp = "127.0.0.1";
-        private const int ServerPort = 5000;
 
         private const string GoogleClientId = "493364826582-rtolus8ijpt1fv36f36lp7j3qeqe6cna.apps.googleusercontent.com";
 
@@ -27,60 +25,35 @@ namespace WifiHeatMap1
             ApplyLanguage("EN");
 
             // Check if user is already logged in on this device
-            CheckAutoLogin();
+            Loaded += async (_, _) => await CheckAutoLoginAsync();
         }
 
-        private void CheckAutoLogin()
+        private async Task CheckAutoLoginAsync()
         {
-            string? savedUser = SessionService.GetSavedSession();
-            if (!string.IsNullOrEmpty(savedUser))
-            {
-                // Auto-login existing session
-                OpenDashboard();
-            }
-        }
+            string? token = SessionService.GetSavedSession();
+            if (token is null) return;
 
-        private async Task<string> SendMessageToServerAsync(string command, params string[] arguments)
-        {
+            IsEnabled = false;
             try
             {
-                byte[] trustedPin = TlsConfiguration.ReadTrustedPin();
-                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-                using var client = new TcpClient();
-                await client.ConnectAsync(ServerIp, ServerPort, timeout.Token);
-
-                using NetworkStream networkStream = client.GetStream();
-                using var stream = new SslStream(networkStream, leaveInnerStreamOpen: false);
-                await stream.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
+                ProtocolResponse response = await NetworkClient.SendAsync("VERIFY_SESSION", token);
+                if (response.Code == "ConnectionFailed")
                 {
-                    TargetHost = TlsConfiguration.ServerName,
-                    EnabledSslProtocols = TlsConfiguration.AllowedProtocols,
-                    CertificateRevocationCheckMode = System.Security.Cryptography.X509Certificates.X509RevocationMode.NoCheck,
-                    RemoteCertificateValidationCallback = (_, certificate, _, errors) =>
-                        TlsConfiguration.ValidateServerCertificate(certificate, errors, trustedPin)
-                }, timeout.Token);
-
-                // No application data is sent until the server proves its identity.
-                await FrameCodec.WriteAsync(stream, new ProtocolRequest(command, arguments), timeout.Token);
-                ProtocolResponse response = await FrameCodec.ReadAsync<ProtocolResponse>(stream, timeout.Token);
-                return response.Success ? "OK" : "ERROR|" + response.Code;
+                    // When Visual Studio launches both projects, the server may start slightly later.
+                    await Task.Delay(700);
+                    response = await NetworkClient.SendAsync("VERIFY_SESSION", token);
+                }
+                if (response.Success && IsLoaded)
+                {
+                    SessionService.SaveSession(token);
+                    OpenDashboard();
+                }
+                else if (response.Code == "InvalidSession")
+                {
+                    SessionService.ClearSession();
+                }
             }
-            catch (OperationCanceledException)
-            {
-                return "ERROR|Timeout";
-            }
-            catch (TlsConfigurationException)
-            {
-                return "ERROR|TlsSetupRequired";
-            }
-            catch (AuthenticationException)
-            {
-                return "ERROR|TlsAuthenticationFailed";
-            }
-            catch (Exception)
-            {
-                return "ERROR|ConnectionFailed";
-            }
+            finally { IsEnabled = true; }
         }
 
         private async void LoginButton_Click(object sender, RoutedEventArgs e)
@@ -95,23 +68,26 @@ namespace WifiHeatMap1
                 return;
             }
 
-            string response = await SendMessageToServerAsync("LOGIN", email, password);
+            ProtocolResponse response = await NetworkClient.SendAsync("LOGIN", email, password);
 
-            if (response == "OK")
+            if (response.Success && response.Token is not null)
             {
-                // Store user session locally
-                SessionService.SaveSession(email);
+                SessionService.SaveSession(response.Token);
                 OpenDashboard();
             }
-            else if (response is "ERROR|TlsSetupRequired" or "ERROR|TlsAuthenticationFailed")
+            else if (response.Code is "TlsSetupRequired" or "TlsAuthenticationFailed")
             {
                 LoginErrorText.Text = _currentLang == "RU" ? "Ошибка проверки сертификата TLS" : "Secure connection failed. Check the TLS setup.";
             }
-            else if (response is "ERROR|ConnectionFailed" or "ERROR|Timeout")
+            else if (response.Code is "ConnectionFailed" or "Timeout")
             {
                 LoginErrorText.Text = _currentLang == "RU" ? "Сервер недоступен" : "Server unavailable. Please try again.";
             }
-            else if (response == "ERROR|UseGoogleAuth")
+            else if (response.Code == "Locked")
+            {
+                LoginErrorText.Text = _currentLang == "RU" ? "Слишком много попыток. Подождите 5 минут." : "Too many attempts. Wait up to five minutes.";
+            }
+            else if (response.Code == "UseGoogleAuth")
             {
                 LoginErrorText.Text = _currentLang == "RU" ? "Войдите через Google" : "Please log in using Google Auth";
             }
@@ -141,23 +117,27 @@ namespace WifiHeatMap1
                 return;
             }
 
-            string response = await SendMessageToServerAsync("SIGNUP", name, email, password);
+            ProtocolResponse response = await NetworkClient.SendAsync("SIGNUP", name, email, password);
 
-            if (response == "OK")
+            if (response.Success)
             {
                 string successMsg = _currentLang == "RU" ? "Регистрация успешна! Войдите в аккаунт." : "Registration successful! Please sign in.";
                 MessageBox.Show(successMsg, "Success", MessageBoxButton.OK, MessageBoxImage.Information);
                 ShowLogin_Click(sender, e);
             }
-            else if (response is "ERROR|TlsSetupRequired" or "ERROR|TlsAuthenticationFailed")
+            else if (response.Code is "TlsSetupRequired" or "TlsAuthenticationFailed")
             {
                 SignUpErrorText.Text = _currentLang == "RU" ? "Ошибка проверки сертификата TLS" : "Secure connection failed. Check the TLS setup.";
             }
-            else if (response is "ERROR|ConnectionFailed" or "ERROR|Timeout")
+            else if (response.Code is "ConnectionFailed" or "Timeout")
             {
                 SignUpErrorText.Text = _currentLang == "RU" ? "Сервер недоступен" : "Server unavailable. Please try again.";
             }
-            else if (response == "ERROR|EmailAlreadyExists")
+            else if (response.Code == "InvalidRegistration")
+            {
+                SignUpErrorText.Text = _currentLang == "RU" ? "Пароль: от 8 символов до 72 байт." : "Use a password of at least 8 characters and at most 72 UTF-8 bytes.";
+            }
+            else if (response.Code == "EmailAlreadyExists")
             {
                 SignUpErrorText.Text = _currentLang == "RU" ? "Email уже зарегистрирован" : "Email is already registered";
             }
@@ -182,18 +162,17 @@ namespace WifiHeatMap1
 
                 if (!string.IsNullOrEmpty(idToken))
                 {
-                    string response = await SendMessageToServerAsync("GOOGLE_AUTH", idToken);
+                    ProtocolResponse response = await NetworkClient.SendAsync("GOOGLE_AUTH", idToken);
 
-                    if (response == "OK")
+                    if (response.Success && response.Token is not null)
                     {
-                        // Store Google OAuth session locally
-                        SessionService.SaveSession(credential.UserId ?? "GoogleUser");
+                        SessionService.SaveSession(response.Token);
                         OpenDashboard();
                     }
                     else
                     {
                         string failMsg = _currentLang == "RU" ? "Ошибка авторизации Google на сервере." : "Google Sign-In failed on server.";
-                        MessageBox.Show($"{failMsg}\nResponse: {response}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                        MessageBox.Show($"{failMsg}\nResponse: {response.Code}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
                     }
                 }
             }

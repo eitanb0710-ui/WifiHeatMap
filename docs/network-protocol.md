@@ -1,4 +1,4 @@
-# Network protocol (stages 2–3)
+# Network protocol (stages 2–4)
 
 Both the WPF client and TCP server compile the same framing and message definitions in Shared/NetworkProtocol.cs. Update both applications together; older line-based clients are not compatible.
 
@@ -9,10 +9,12 @@ Each connection currently carries one request and one response. Each message con
 | Client to server | LOGIN | email, password |
 | Client to server | SIGNUP | name, email, password |
 | Client to server | GOOGLE_AUTH | Google ID token |
+| Client to server | VERIFY_SESSION | session token |
+| Client to server | LOGOUT | session token |
 
-Request: JSON object containing Command and Arguments (a string array).
-Response: JSON object containing Success (boolean) and Code (string). Codes include OK, InvalidCredentials, EmailAlreadyExists, UseGoogleAuth, MissingParameters, MissingToken, InvalidGoogleToken, DatabaseError and UnknownCommand.
+After TLS the server sends a fresh JSON challenge containing Nonce. The client includes it in the single request; mismatches are rejected. Request: JSON object containing Command, Arguments (a string array), and Nonce.
+Response: JSON object containing Success (boolean), Code (string), and optional Token (successful LOGIN or GOOGLE_AUTH). Codes include OK, InvalidCredentials, EmailAlreadyExists, UseGoogleAuth, MissingParameters, MissingToken, InvalidGoogleToken, DatabaseError and UnknownCommand.
 
 JSON preserves delimiter characters within arguments. Logs contain command names and success/failure only, not credential bodies.
 
-**Transport security:** All frames now travel over authenticated TLS (1.2 or 1.3). See [TLS setup](tls-setup.md). Secure session verification, replay controls at the application layer, and login rate limiting remain subsequent stages.
+**Transport security:** All frames now travel over authenticated TLS (1.2 or 1.3). See [TLS setup](tls-setup.md). See [session security](sessions.md) for the token storage, nonce and login limits. Google token re-use prevention is not yet implemented.

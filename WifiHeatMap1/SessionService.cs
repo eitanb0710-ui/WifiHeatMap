@@ -1,70 +1,75 @@
-﻿using System;
+using System;
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading.Tasks;
 
-namespace WifiHeatMap1
+namespace WifiHeatMap1;
+
+public static class SessionService
 {
-    public static class SessionService
+    private static readonly string Folder = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WifiHeatMap");
+    private static readonly string SessionPath = Path.Combine(Folder, "session-token.dat");
+    private static string? _currentToken;
+
+    // The old roaming AppData email file is deliberately ignored.
+    public static void SaveSession(string token)
     {
-        private static readonly string AppDataFolder = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "WifiHeatMap"
-        );
-        private static readonly string SessionFilePath = Path.Combine(AppDataFolder, "session.dat");
-
-        // Save session locally on successful login
-        public static void SaveSession(string userEmail)
+        _currentToken = token;
+        try
         {
-            try
-            {
-                if (!Directory.Exists(AppDataFolder))
-                {
-                    Directory.CreateDirectory(AppDataFolder);
-                }
-
-                File.WriteAllText(SessionFilePath, userEmail);
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"Failed to save session: {ex.Message}");
-            }
+            Directory.CreateDirectory(Folder);
+            byte[] protectedToken = ProtectedData.Protect(Encoding.UTF8.GetBytes(token),
+                null, DataProtectionScope.CurrentUser);
+            string temp = SessionPath + ".tmp";
+            File.WriteAllBytes(temp, protectedToken);
+            File.Move(temp, SessionPath, overwrite: true);
         }
-
-        // Retrieve saved user session email on startup
-        public static string? GetSavedSession()
+        catch (Exception ex)
         {
+            System.Diagnostics.Debug.WriteLine($"Session persistence failed: {ex.GetType().Name}");
+        }
+    }
+
+    public static string? GetSavedSession()
+    {
+        try
+        {
+            if (!File.Exists(SessionPath)) return null;
+            if (new FileInfo(SessionPath).Length > 4096) return null;
+            byte[] plaintext = ProtectedData.Unprotect(File.ReadAllBytes(SessionPath),
+                null, DataProtectionScope.CurrentUser);
             try
             {
-                if (File.Exists(SessionFilePath))
-                {
-                    string savedEmail = File.ReadAllText(SessionFilePath).Trim();
-                    if (!string.IsNullOrEmpty(savedEmail))
-                    {
-                        return savedEmail;
-                    }
-                }
+                string token = Encoding.UTF8.GetString(plaintext);
+                return token.Length == 64 ? token : null;
             }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"Failed to read session: {ex.Message}");
-            }
-
+            finally { CryptographicOperations.ZeroMemory(plaintext); }
+        }
+        catch (Exception)
+        {
             return null;
         }
+    }
 
-        // Clear session on explicit Logout
-        public static void ClearSession()
+    public static void ClearSession()
+    {
+        _currentToken = null;
+        try { File.Delete(SessionPath); }
+        catch (Exception ex)
         {
-            try
-            {
-                if (File.Exists(SessionFilePath))
-                {
-                    File.Delete(SessionFilePath);
-                }
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"Failed to clear session: {ex.Message}");
-            }
+            System.Diagnostics.Debug.WriteLine($"Session removal failed: {ex.GetType().Name}");
         }
+    }
+
+    public static async Task<bool> LogoutAsync()
+    {
+        string? token = _currentToken;
+        // Immediately remove the local session, even if the server cannot be reached.
+        ClearSession();
+        if (token is null) return true;
+        var result = await NetworkClient.SendAsync("LOGOUT", token);
+        return result.Success;
     }
 }

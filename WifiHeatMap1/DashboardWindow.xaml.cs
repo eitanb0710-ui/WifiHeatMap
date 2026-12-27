@@ -2154,17 +2154,19 @@ namespace WifiHeatMap1
         // LOGOUT
         // ==========================================
 
-        private void BtnLogout_Click(
+        private async void BtnLogout_Click(
             object sender,
             RoutedEventArgs e)
         {
             if (!ConfirmDiscard())
                 return;
 
+            IsEnabled = false;
+            bool revoked = await SessionService.LogoutAsync();
+            if (!revoked)
+                MessageBox.Show("Logged out locally, but the server could not confirm session revocation. Sign in again to replace the old session.", "Session", MessageBoxButton.OK, MessageBoxImage.Warning);
+
             _allowClose = true;
-
-            SessionService.ClearSession();
-
             MainWindow login = new();
 
             login.Show();
