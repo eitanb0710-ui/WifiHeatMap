@@ -17,5 +17,6 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\Shared\NetworkProtocol.cs" Link="Networking\NetworkProtocol.cs" />
+    <Compile Include="..\Shared\TlsConfiguration.cs" Link="Networking\TlsConfiguration.cs" />
   </ItemGroup>
 </Project>
