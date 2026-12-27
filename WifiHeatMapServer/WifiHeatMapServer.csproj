@@ -10,4 +10,7 @@
     <PackageReference Include="Google.Apis.Auth" Version="1.77.0" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.0" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\Shared\NetworkProtocol.cs" Link="Networking\NetworkProtocol.cs" />
+  </ItemGroup>
 </Project>

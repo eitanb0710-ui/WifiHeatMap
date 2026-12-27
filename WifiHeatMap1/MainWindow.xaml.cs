@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using Google.Apis.Auth.OAuth2;
+using WifiHeatMap.Networking;
 
 namespace WifiHeatMap1
 {
@@ -37,31 +38,30 @@ namespace WifiHeatMap1
             }
         }
 
-        private async Task<string> SendMessageToServerAsync(string message)
+        private async Task<string> SendMessageToServerAsync(string command, params string[] arguments)
         {
             try
             {
-                using (TcpClient client = new TcpClient())
-                {
-                    await client.ConnectAsync(ServerIp, ServerPort);
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                using var client = new TcpClient();
+                await client.ConnectAsync(ServerIp, ServerPort, timeout.Token);
 
-                    using (NetworkStream stream = client.GetStream())
-                    using (StreamReader reader = new StreamReader(stream))
-                    using (StreamWriter writer = new StreamWriter(stream) { AutoFlush = true })
-                    {
-                        await writer.WriteLineAsync(message);
-                        string? response = await reader.ReadLineAsync();
-                        return response ?? "ERROR|EmptyResponse";
-                    }
-                }
+                using NetworkStream stream = client.GetStream();
+                await FrameCodec.WriteAsync(stream, new ProtocolRequest(command, arguments), timeout.Token);
+                ProtocolResponse response = await FrameCodec.ReadAsync<ProtocolResponse>(stream, timeout.Token);
+                return response.Success ? "OK" : "ERROR|" + response.Code;
             }
-            catch (Exception ex)
+            catch (OperationCanceledException)
             {
-                return $"ERROR|{ex.Message}";
+                return "ERROR|Timeout";
+            }
+            catch (Exception)
+            {
+                return "ERROR|ConnectionFailed";
             }
         }
 
-        private async void LoginButton_Click(object sender, RoutedEventArgs e)
+                private async void LoginButton_Click(object sender, RoutedEventArgs e)
         {
             LoginErrorText.Text = "";
             string email = LoginEmailTextBox.Text.Trim();
@@ -73,13 +73,17 @@ namespace WifiHeatMap1
                 return;
             }
 
-            string response = await SendMessageToServerAsync($"LOGIN|{email}|{password}");
+            string response = await SendMessageToServerAsync("LOGIN", email, password);
 
             if (response == "OK")
             {
                 // Store user session locally
                 SessionService.SaveSession(email);
                 OpenDashboard();
+            }
+            else if (response is "ERROR|ConnectionFailed" or "ERROR|Timeout")
+            {
+                LoginErrorText.Text = _currentLang == "RU" ? "Сервер недоступен" : "Server unavailable. Please try again.";
             }
             else if (response == "ERROR|UseGoogleAuth")
             {
@@ -111,13 +115,17 @@ namespace WifiHeatMap1
                 return;
             }
 
-            string response = await SendMessageToServerAsync($"SIGNUP|{name}|{email}|{password}");
+            string response = await SendMessageToServerAsync("SIGNUP", name, email, password);
 
             if (response == "OK")
             {
                 string successMsg = _currentLang == "RU" ? "Регистрация успешна! Войдите в аккаунт." : "Registration successful! Please sign in.";
                 MessageBox.Show(successMsg, "Success", MessageBoxButton.OK, MessageBoxImage.Information);
                 ShowLogin_Click(sender, e);
+            }
+            else if (response is "ERROR|ConnectionFailed" or "ERROR|Timeout")
+            {
+                SignUpErrorText.Text = _currentLang == "RU" ? "Сервер недоступен" : "Server unavailable. Please try again.";
             }
             else if (response == "ERROR|EmailAlreadyExists")
             {
@@ -144,7 +152,7 @@ namespace WifiHeatMap1
 
                 if (!string.IsNullOrEmpty(idToken))
                 {
-                    string response = await SendMessageToServerAsync($"GOOGLE_AUTH|{idToken}");
+                    string response = await SendMessageToServerAsync("GOOGLE_AUTH", idToken);
 
                     if (response == "OK")
                     {

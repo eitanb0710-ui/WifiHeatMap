@@ -8,6 +8,7 @@ internal sealed class TcpServer
 {
     private readonly TcpListener _listener;
     private readonly ClientHandler _clientHandler;
+    private readonly SemaphoreSlim _slots = new(32, 32);
 
     public TcpServer(IPAddress address, int port, ClientHandler clientHandler)
     {
@@ -27,9 +28,23 @@ internal sealed class TcpServer
             {
                 try
                 {
-                    TcpClient client = await _listener.AcceptTcpClientAsync(cancellationToken);
-                    // Each successful accept transfers ownership of the socket to the handler.
-                    _ = Task.Run(() => _clientHandler.HandleAsync(client, cancellationToken));
+                    await _slots.WaitAsync(cancellationToken);
+                    TcpClient client;
+                    try
+                    {
+                        client = await _listener.AcceptTcpClientAsync(cancellationToken);
+                    }
+                    catch
+                    {
+                        _slots.Release();
+                        throw;
+                    }
+
+                    _ = Task.Run(async () =>
+                    {
+                        try { await _clientHandler.HandleAsync(client, cancellationToken); }
+                        finally { _slots.Release(); }
+                    });
                 }
                 catch (SocketException ex) when (!cancellationToken.IsCancellationRequested)
                 {
