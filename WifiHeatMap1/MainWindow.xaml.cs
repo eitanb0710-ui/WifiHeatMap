@@ -1,6 +1,8 @@
 ﻿using System;
 using System.IO;
 using System.Net.Sockets;
+using System.Net.Security;
+using System.Security.Authentication;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -42,11 +44,23 @@ namespace WifiHeatMap1
         {
             try
             {
+                byte[] trustedPin = TlsConfiguration.ReadTrustedPin();
                 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
                 using var client = new TcpClient();
                 await client.ConnectAsync(ServerIp, ServerPort, timeout.Token);
 
-                using NetworkStream stream = client.GetStream();
+                using NetworkStream networkStream = client.GetStream();
+                using var stream = new SslStream(networkStream, leaveInnerStreamOpen: false);
+                await stream.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
+                {
+                    TargetHost = TlsConfiguration.ServerName,
+                    EnabledSslProtocols = TlsConfiguration.AllowedProtocols,
+                    CertificateRevocationCheckMode = System.Security.Cryptography.X509Certificates.X509RevocationMode.NoCheck,
+                    RemoteCertificateValidationCallback = (_, certificate, _, errors) =>
+                        TlsConfiguration.ValidateServerCertificate(certificate, errors, trustedPin)
+                }, timeout.Token);
+
+                // No application data is sent until the server proves its identity.
                 await FrameCodec.WriteAsync(stream, new ProtocolRequest(command, arguments), timeout.Token);
                 ProtocolResponse response = await FrameCodec.ReadAsync<ProtocolResponse>(stream, timeout.Token);
                 return response.Success ? "OK" : "ERROR|" + response.Code;
@@ -55,13 +69,21 @@ namespace WifiHeatMap1
             {
                 return "ERROR|Timeout";
             }
+            catch (TlsConfigurationException)
+            {
+                return "ERROR|TlsSetupRequired";
+            }
+            catch (AuthenticationException)
+            {
+                return "ERROR|TlsAuthenticationFailed";
+            }
             catch (Exception)
             {
                 return "ERROR|ConnectionFailed";
             }
         }
 
-                private async void LoginButton_Click(object sender, RoutedEventArgs e)
+        private async void LoginButton_Click(object sender, RoutedEventArgs e)
         {
             LoginErrorText.Text = "";
             string email = LoginEmailTextBox.Text.Trim();
@@ -80,6 +102,10 @@ namespace WifiHeatMap1
                 // Store user session locally
                 SessionService.SaveSession(email);
                 OpenDashboard();
+            }
+            else if (response is "ERROR|TlsSetupRequired" or "ERROR|TlsAuthenticationFailed")
+            {
+                LoginErrorText.Text = _currentLang == "RU" ? "Ошибка проверки сертификата TLS" : "Secure connection failed. Check the TLS setup.";
             }
             else if (response is "ERROR|ConnectionFailed" or "ERROR|Timeout")
             {
@@ -122,6 +148,10 @@ namespace WifiHeatMap1
                 string successMsg = _currentLang == "RU" ? "Регистрация успешна! Войдите в аккаунт." : "Registration successful! Please sign in.";
                 MessageBox.Show(successMsg, "Success", MessageBoxButton.OK, MessageBoxImage.Information);
                 ShowLogin_Click(sender, e);
+            }
+            else if (response is "ERROR|TlsSetupRequired" or "ERROR|TlsAuthenticationFailed")
+            {
+                SignUpErrorText.Text = _currentLang == "RU" ? "Ошибка проверки сертификата TLS" : "Secure connection failed. Check the TLS setup.";
             }
             else if (response is "ERROR|ConnectionFailed" or "ERROR|Timeout")
             {

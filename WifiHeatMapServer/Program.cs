@@ -1,4 +1,5 @@
 using System.Net;
+using WifiHeatMap.Networking;
 
 namespace WifiHeatMapServer;
 
@@ -20,12 +21,14 @@ internal static class Program
 
         try
         {
+            using var certificate = TlsConfiguration.LoadServerCertificate();
+            Console.WriteLine("[TLS] Local server certificate loaded.");
             var users = new UserRepository(DbPath);
             await users.InitializeAsync();
             var auth = new AuthService(users, GoogleClientId);
             var protocol = new LegacyProtocol(auth);
-            var handler = new ClientHandler(protocol);
-            var server = new TcpServer(IPAddress.Any, Port, handler);
+            var handler = new ClientHandler(protocol, certificate);
+            var server = new TcpServer(IPAddress.Loopback, Port, handler);
 
             await server.RunAsync(shutdown.Token);
         }

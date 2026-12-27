@@ -1,4 +1,4 @@
-# Network protocol (stage 2)
+# Network protocol (stages 2–3)
 
 Both the WPF client and TCP server compile the same framing and message definitions in Shared/NetworkProtocol.cs. Update both applications together; older line-based clients are not compatible.
 
@@ -15,4 +15,4 @@ Response: JSON object containing Success (boolean) and Code (string). Codes incl
 
 JSON preserves delimiter characters within arguments. Logs contain command names and success/failure only, not credential bodies.
 
-**Security limitation:** TCP is not encrypted yet. TLS, secure session verification and login rate limiting are subsequent stages. Test locally using disposable credentials until TLS is implemented.
+**Transport security:** All frames now travel over authenticated TLS (1.2 or 1.3). See [TLS setup](tls-setup.md). Secure session verification, replay controls at the application layer, and login rate limiting remain subsequent stages.
