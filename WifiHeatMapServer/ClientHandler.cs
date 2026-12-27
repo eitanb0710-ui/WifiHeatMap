@@ -1,8 +1,10 @@
 using System.Net.Sockets;
+using System.Text.Json;
+using WifiHeatMap.Networking;
 
 namespace WifiHeatMapServer;
 
-/// <summary>Owns a client connection and exchanges one request and response using the existing protocol.</summary>
+/// <summary>Handles one bounded JSON request per connection.</summary>
 internal sealed class ClientHandler
 {
     private readonly LegacyProtocol _protocol;
@@ -15,32 +17,29 @@ internal sealed class ClientHandler
     public async Task HandleAsync(TcpClient client, CancellationToken cancellationToken)
     {
         using (client)
+        using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
         {
+            deadline.CancelAfter(TimeSpan.FromSeconds(12));
             try
             {
                 using NetworkStream stream = client.GetStream();
-                using var reader = new StreamReader(stream);
-                using var writer = new StreamWriter(stream) { AutoFlush = true };
-
-                string? request = await reader.ReadLineAsync(cancellationToken);
-                if (string.IsNullOrEmpty(request))
-                    return;
-
-                ProtocolMessage message = ProtocolMessage.Parse(request);
-
-                // Never log request bodies, credentials, Google tokens or response payloads.
-                string command = message.Command is "LOGIN" or "SIGNUP" or "GOOGLE_AUTH"
-                    ? message.Command
-                    : "UNKNOWN";
+                ProtocolRequest request = await FrameCodec.ReadAsync<ProtocolRequest>(stream, deadline.Token);
+                string command = request.Command is "LOGIN" or "SIGNUP" or "GOOGLE_AUTH"
+                    ? request.Command : "UNKNOWN";
                 Console.WriteLine($"[Socket Received] {command}");
 
-                string response = await _protocol.ProcessAsync(message);
-                await writer.WriteLineAsync(response.AsMemory(), cancellationToken);
-                Console.WriteLine($"[Socket Sent] {(response == "OK" ? "OK" : "ERROR")}");
+                ProtocolResponse response = await _protocol.ProcessAsync(request);
+                await FrameCodec.WriteAsync(stream, response, deadline.Token);
+                Console.WriteLine($"[Socket Sent] {(response.Success ? "OK" : "ERROR")}");
             }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            catch (OperationCanceledException)
             {
-                // The server is shutting down.
+                if (!cancellationToken.IsCancellationRequested)
+                    Console.WriteLine("[Socket Timeout]");
+            }
+            catch (Exception ex) when (ex is InvalidDataException or JsonException or EndOfStreamException)
+            {
+                Console.WriteLine("[Socket Rejected] Invalid or incomplete frame");
             }
             catch (Exception ex)
             {

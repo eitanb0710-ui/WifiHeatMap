@@ -1,35 +1,42 @@
+using WifiHeatMap.Networking;
+
 namespace WifiHeatMapServer;
 
-/// <summary>Dispatches existing client commands to the authentication service.</summary>
+/// <summary>Routes validated JSON requests to authentication services.</summary>
 internal sealed class LegacyProtocol
 {
     private readonly AuthService _auth;
+    public LegacyProtocol(AuthService auth) => _auth = auth;
 
-    public LegacyProtocol(AuthService auth)
+    public async Task<ProtocolResponse> ProcessAsync(ProtocolRequest request)
     {
-        _auth = auth;
-    }
+        string[]? args = request.Arguments;
+        if (args is null || args.Any(string.IsNullOrWhiteSpace))
+            return new ProtocolResponse(false, "MissingParameters");
 
-    public async Task<string> ProcessAsync(ProtocolMessage message)
-    {
-        IReadOnlyList<string> args = message.Arguments;
-
-        switch (message.Command)
+        string result;
+        switch (request.Command)
         {
             case "LOGIN":
-                if (args.Count < 2) return "ERROR|MissingParameters";
-                return await _auth.LoginAsync(args[0], args[1]);
-
+                if (args.Length != 2) return new ProtocolResponse(false, "MissingParameters");
+                result = await _auth.LoginAsync(args[0], args[1]);
+                break;
             case "SIGNUP":
-                if (args.Count < 3) return "ERROR|MissingParameters";
-                return await _auth.SignUpAsync(args[0], args[1], args[2]);
-
+                if (args.Length != 3) return new ProtocolResponse(false, "MissingParameters");
+                result = await _auth.SignUpAsync(args[0], args[1], args[2]);
+                break;
             case "GOOGLE_AUTH":
-                if (args.Count < 1) return "ERROR|MissingToken";
-                return await _auth.GoogleAuthAsync(args[0]);
-
+                if (args.Length != 1) return new ProtocolResponse(false, "MissingToken");
+                result = await _auth.GoogleAuthAsync(args[0]);
+                break;
             default:
-                return "ERROR|UnknownCommand";
+                return new ProtocolResponse(false, "UnknownCommand");
         }
+
+        // Authentication service still uses its existing internal result codes.
+        return result == "OK"
+            ? new ProtocolResponse(true, "OK")
+            : new ProtocolResponse(false, result.StartsWith("ERROR|", StringComparison.Ordinal)
+                ? result[6..] : "ServerError");
     }
 }
