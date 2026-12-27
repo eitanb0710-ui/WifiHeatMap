@@ -31,7 +31,8 @@ internal static class Program
         }
         catch (Exception ex)
         {
-            Console.Error.WriteLine($"[Server Error] {ex.GetType().Name}");
+            // Startup errors contain no authentication requests; include details for diagnosis.
+            Console.Error.WriteLine($"[Server Error] {ex.GetType().Name}: {ex.Message}");
             Environment.ExitCode = 1;
         }
     }

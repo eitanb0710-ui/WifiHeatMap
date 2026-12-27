@@ -1,4 +1,4 @@
-using System.Data.SQLite;
+using Microsoft.Data.Sqlite;
 
 namespace WifiHeatMapServer;
 
@@ -13,7 +13,7 @@ internal sealed class UserRepository
     public UserRepository(string databasePath)
     {
         _databasePath = databasePath;
-        _connectionString = $"Data Source={databasePath};Version=3;";
+        _connectionString = new SqliteConnectionStringBuilder { DataSource = databasePath }.ToString();
     }
 
     public async Task InitializeAsync()
@@ -22,7 +22,7 @@ internal sealed class UserRepository
         if (!string.IsNullOrEmpty(directory))
             Directory.CreateDirectory(directory);
 
-        using var connection = new SQLiteConnection(_connectionString);
+        using var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync();
 
         const string sql = @"
@@ -33,7 +33,7 @@ internal sealed class UserRepository
                 Password TEXT NOT NULL
             );";
 
-        using var command = new SQLiteCommand(sql, connection);
+        using var command = new SqliteCommand(sql, connection);
         await command.ExecuteNonQueryAsync();
         Console.WriteLine("[Database] SQLite initialized successfully.");
     }
@@ -41,10 +41,10 @@ internal sealed class UserRepository
     /// <summary>Returns the stored credential record, or null if the email does not exist.</summary>
     public async Task<string?> GetPasswordHashAsync(string email)
     {
-        using var connection = new SQLiteConnection(_connectionString);
+        using var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync();
 
-        using var command = new SQLiteCommand(
+        using var command = new SqliteCommand(
             "SELECT Password FROM Users WHERE Email = @Email", connection);
         command.Parameters.AddWithValue("@Email", email);
         return (await command.ExecuteScalarAsync()) as string;
@@ -53,7 +53,7 @@ internal sealed class UserRepository
     /// <summary>Creates a user atomically; returns false when the email already exists.</summary>
     public async Task<bool> TryCreateAsync(string name, string email, string passwordHash)
     {
-        using var connection = new SQLiteConnection(_connectionString);
+        using var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync();
 
         const string sql = @"
@@ -61,7 +61,7 @@ internal sealed class UserRepository
             VALUES (@Name, @Email, @Password)
             ON CONFLICT(Email) DO NOTHING;";
 
-        using var command = new SQLiteCommand(sql, connection);
+        using var command = new SqliteCommand(sql, connection);
         command.Parameters.AddWithValue("@Name", name);
         command.Parameters.AddWithValue("@Email", email);
         command.Parameters.AddWithValue("@Password", passwordHash);
