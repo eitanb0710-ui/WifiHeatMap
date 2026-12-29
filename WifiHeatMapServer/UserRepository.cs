@@ -13,7 +13,7 @@ internal sealed class UserRepository
     public UserRepository(string databasePath)
     {
         _databasePath = databasePath;
-        _connectionString = new SqliteConnectionStringBuilder { DataSource = databasePath }.ToString();
+        _connectionString = new SqliteConnectionStringBuilder { DataSource = databasePath, ForeignKeys = true }.ToString();
     }
 
     public async Task InitializeAsync()
@@ -66,5 +66,59 @@ internal sealed class UserRepository
         command.Parameters.AddWithValue("@Email", email);
         command.Parameters.AddWithValue("@Password", passwordHash);
         return await command.ExecuteNonQueryAsync() == 1;
+    }
+    public async Task<(string Name, string Email, string Hash)?> GetAccountAsync(long id)
+    {
+        using var db = new SqliteConnection(_connectionString);
+        await db.OpenAsync();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT Name, Email, Password FROM Users WHERE Id=@Id;";
+        cmd.Parameters.AddWithValue("@Id", id);
+        using var reader = await cmd.ExecuteReaderAsync();
+        return await reader.ReadAsync() ? (reader.GetString(0), reader.GetString(1), reader.GetString(2)) : null;
+    }
+
+    public async Task<bool> UpdateNameAsync(long id, string name)
+    {
+        using var db = new SqliteConnection(_connectionString);
+        await db.OpenAsync();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "UPDATE Users SET Name=@Name WHERE Id=@Id;";
+        cmd.Parameters.AddWithValue("@Name", name);
+        cmd.Parameters.AddWithValue("@Id", id);
+        return await cmd.ExecuteNonQueryAsync() == 1;
+    }
+
+    // Compare the original hash and revoke all sessions in the same transaction.
+    public async Task<bool> UpdatePasswordAsync(long id, string expectedHash, string newHash)
+    {
+        using var db = new SqliteConnection(_connectionString);
+        await db.OpenAsync();
+        using var tx = db.BeginTransaction();
+        using var cmd = db.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = "UPDATE Users SET Password=@New WHERE Id=@Id AND Password=@Old;";
+        cmd.Parameters.AddWithValue("@New", newHash);
+        cmd.Parameters.AddWithValue("@Id", id);
+        cmd.Parameters.AddWithValue("@Old", expectedHash);
+        if (await cmd.ExecuteNonQueryAsync() != 1) return false;
+        cmd.Parameters.Clear();
+        cmd.CommandText = "DELETE FROM Sessions WHERE UserId=@Id;";
+        cmd.Parameters.AddWithValue("@Id", id);
+        await cmd.ExecuteNonQueryAsync();
+        tx.Commit();
+        return true;
+    }
+
+    // Foreign keys cascade to sessions, projects, samples and walls.
+    public async Task<bool> DeleteUserAsync(long id, string expectedHash)
+    {
+        using var db = new SqliteConnection(_connectionString);
+        await db.OpenAsync();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "DELETE FROM Users WHERE Id=@Id AND Password=@Old;";
+        cmd.Parameters.AddWithValue("@Id", id);
+        cmd.Parameters.AddWithValue("@Old", expectedHash);
+        return await cmd.ExecuteNonQueryAsync() == 1;
     }
 }

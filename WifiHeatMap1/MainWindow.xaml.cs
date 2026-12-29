@@ -111,6 +111,13 @@ namespace WifiHeatMap1
                 return;
             }
 
+            if (password.Length < 8 || Encoding.UTF8.GetByteCount(password) > 72 ||
+                !System.Net.Mail.MailAddress.TryCreate(email, out var parsed) || parsed.Address != email || !parsed.Host.Contains('.'))
+            {
+                SignUpErrorText.Text = _currentLang == "RU" ? "Проверьте email и длину пароля (8 символов, до 72 байт)." : "Enter a valid email and a password of at least 8 characters (up to 72 UTF-8 bytes).";
+                return;
+            }
+
             if (password != confirmPassword)
             {
                 SignUpErrorText.Text = _currentLang == "RU" ? "Пароли не совпадают" : "Passwords do not match";
@@ -135,7 +142,7 @@ namespace WifiHeatMap1
             }
             else if (response.Code == "InvalidRegistration")
             {
-                SignUpErrorText.Text = _currentLang == "RU" ? "Пароль: от 8 символов до 72 байт." : "Use a password of at least 8 characters and at most 72 UTF-8 bytes.";
+                SignUpErrorText.Text = _currentLang == "RU" ? "Пароль: от 8 символов до 72 байт." : "Enter a valid email, name, and password (8 characters minimum, 72 UTF-8 bytes maximum).";
             }
             else if (response.Code == "EmailAlreadyExists")
             {

@@ -1,5 +1,5 @@
 # Local development certificate provisioner. No administrator rights required.
-param([switch]$Rotate)
+param([switch]$Rotate, [string]$ServerName = 'localhost')
 $ErrorActionPreference = 'Stop'
 
 function Get-Sha256Pin($Certificate) {
@@ -20,15 +20,15 @@ if ((Test-Path $pinFile) -and -not $Rotate) {
         $_.NotAfter -gt (Get-Date) -and (Get-Sha256Pin $_) -eq $existingPin
     } | Select-Object -First 1
     if ($existing) {
-        Write-Host 'TLS already configured. No changes made.'
+        Write-Host 'TLS already configured. Use -Rotate with -ServerName to change the certificate name.'
         exit 0
     }
     throw 'Existing TLS pin has no valid matching private certificate. Use -Rotate to intentionally replace it.'
 }
 
 $cert = New-SelfSignedCertificate -Type SSLServerAuthentication `
-    -DnsName 'localhost' -CertStoreLocation 'Cert:\CurrentUser\My' `
-    -FriendlyName 'WifiHeatMap local TLS' -KeyAlgorithm RSA -KeyLength 3072 `
+    -DnsName $ServerName -CertStoreLocation 'Cert:\CurrentUser\My' `
+    -FriendlyName 'WifiHeatMap TLS' -KeyAlgorithm RSA -KeyLength 3072 `
     -HashAlgorithm SHA256 -KeyExportPolicy NonExportable -NotAfter (Get-Date).AddYears(2)
 
 New-Item -Path $folder -ItemType Directory -Force | Out-Null

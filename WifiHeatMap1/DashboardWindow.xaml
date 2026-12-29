@@ -310,6 +310,7 @@
                         <TextBlock x:Name="TxtStatus" Text="Load a floor plan to begin."
                                    Foreground="#83E3CE" FontSize="11" TextWrapping="Wrap"
                                    Margin="0,0,0,11"/>
+                        <Button Content="Account Settings" Style="{StaticResource SecondaryButton}" Height="33" Margin="0,0,0,8" Click="BtnAccountSettings_Click"/>
                         <Button x:Name="BtnLogout" Content="Sign out"
                                 Style="{StaticResource SecondaryButton}" Height="33"
                                 Click="BtnLogout_Click"/>

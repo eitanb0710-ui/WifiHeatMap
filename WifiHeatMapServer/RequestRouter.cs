@@ -2,11 +2,11 @@ using WifiHeatMap.Networking;
 
 namespace WifiHeatMapServer;
 
-internal sealed class LegacyProtocol
+internal sealed class RequestRouter
 {
     private readonly AuthService _auth;
     private readonly SessionRepository _sessions;
-    public LegacyProtocol(AuthService auth, SessionRepository sessions)
+    public RequestRouter(AuthService auth, SessionRepository sessions)
     {
         _auth = auth;
         _sessions = sessions;
@@ -20,6 +20,13 @@ internal sealed class LegacyProtocol
 
         switch (request.Command)
         {
+            case "GET_ACCOUNT":
+            case "UPDATE_PROFILE":
+            case "CHANGE_PASSWORD":
+            case "DELETE_ACCOUNT":
+                int expected = request.Command == "GET_ACCOUNT" ? 1 : request.Command == "CHANGE_PASSWORD" ? 3 : 2;
+                if (args.Length != expected) return new(false, "MissingParameters");
+                return await _auth.AccountAsync(request.Command, args, address);
             case "LOGIN":
                 if (args.Length != 2) return new(false, "MissingParameters");
                 return await _auth.LoginAsync(args[0], args[1], address);

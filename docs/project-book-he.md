@@ -54,7 +54,7 @@ flowchart LR
 
 ## ד. עיצוב וארכיטקטורה
 
-הלקוח אחראי על תצוגה, סריקת חומרה, עריכה, חישוב חזותי וייצוא. השרת הוא מקור הסמכות עבור זהות המשתמש והפרויקטים השמורים. הוא אינו רק מעביר הודעות: הוא מטפל באימות, מפעיל כללים עסקיים ומבצע פעולות מסד נתונים.
+הלקוח אחראי על תצוגה, סריקת חומרה, עריכה, חישוב חזותי וייצוא. השרת הוא מקור הסמכות עבור זהות המשתמש והפרויקטים השמורים. הוא אינו רק מעביר הודעות: הוא מטפל באימות, מפעיל כללים עסקיים ומבצע פעולות מסד נתונים. ניהול החשבון כולל עדכון שם, החלפת סיסמה עם אימות מחדש וביטול הפעלה, ומחיקת חשבון עם מחיקה מדורגת של פרויקטים.
 
 | רכיב | אחריות |
 |---|---|
@@ -65,7 +65,7 @@ flowchart LR
 | RouterOptimizer | חיפוש מיקום נתב |
 | WifiPdfReportService | הפקת דוח |
 | NetworkClient | תקשורת עם השרת |
-| TcpServer / ClientHandler | קבלת חיבורים וטיפול בבקשות |
+| TcpServer / ClientHandler / RequestRouter | קבלת חיבורים וטיפול בבקשות |
 | AuthService / SessionRepository | אימות וניהול הפעלות |
 | ProjectProtocol / ProjectRepository | הרשאות ושמירת פרויקטים |
 | UserRepository | אחסון חשבונות |
@@ -85,7 +85,7 @@ erDiagram
 
 ### פרוטוקול ואבטחה
 
-הלקוח והשרת מקימים חיבור TLS עם אימות תעודה מוצמדת. כל הודעה רגילה מתחילה בארבעה בתים המציינים אורך בסדר big-endian ולאחריהם JSON בקידוד UTF-8. מגבלת ההודעה הרגילה היא 64 KiB; העברת פרויקט מורשה מוגבלת ל-8 MiB. nonce חד־פעמי מקשר בקשה לחיבור. השרת מגביל ניסיונות התחברות ושומר גיבובי אסימונים ולא אסימוני הפעלה גולמיים. התחברות חדשה מחליפה הפעלה קודמת, והתנתקות מבטלת אותה. אסימון גנוב בתוקף עדיין מהווה סיכון; הגבלת ניסיונות בזיכרון מתאפסת באתחול. זהו שרת מקומי, לא שירות אינטרנט מוכן לפריסה. פרטים נוספים: [פרוטוקול](network-protocol.md), [הפעלות](sessions.md), [אחסון](server-projects.md).
+הלקוח והשרת מקימים חיבור TLS עם אימות תעודה מוצמדת. כל הודעה רגילה מתחילה בארבעה בתים המציינים אורך בסדר big-endian ולאחריהם JSON בקידוד UTF-8. מגבלת ההודעה הרגילה היא 64 KiB; העברת פרויקט מורשה מוגבלת ל-8 MiB. nonce חד־פעמי מקשר בקשה לחיבור. השרת מגביל ניסיונות התחברות ושומר גיבובי אסימונים ולא אסימוני הפעלה גולמיים. התחברות חדשה מחליפה הפעלה קודמת, והתנתקות מבטלת אותה. אסימון גנוב בתוקף עדיין מהווה סיכון; הגבלת ניסיונות בזיכרון מתאפסת באתחול. זהו שרת שמאזין מקומית כברירת מחדל, עם אפשרות הדגמת LAN מוגבלת, לא שירות אינטרנט מוכן לפריסה. פרטים נוספים: [פרוטוקול](network-protocol.md), [הפעלות](sessions.md), [אחסון](server-projects.md).
 
 ## ה. אלגוריתמים
 
@@ -145,4 +145,230 @@ RSSI נמדד ב-dBm; ערך פחות שלילי מציין באופן כללי 
 - יש להוסיף מקורות מדויקים לאלגוריתמים, פרטי גרסת המודל ורישיונו, תאריך גישה וקישורים לפי דרישות המורה.
 - נספחים להשלמה: קוד מקור מלא, תרשימי מחלקות, תוצאות בדיקות וצילומים, משוב JARVIS ותיעוד תיקונים.
 
-המסמך הוא בסיס לעריכה, ולא ספר גמור באורך 200–400 עמודים.
+## י״א. הרחבות לפי דוח JARVIS מ-28.12.2026
+
+הפרקים הבאים מרחיבים את ספר הפרויקט לפי מחוון הבדיקה. הדוח עצמו משקף גרסה קודמת; אין להציג אותו כתוצאת בדיקה של הגרסה החדשה.
+
+### א. הייזום — הגדרת לקוח, יעדים והחלופות
+
+לקוח הקצה הוא משתמש ביתי או מנהל רשת במשרד קטן, בעל מחשב Windows 10/11 עם מתאם Wi-Fi. מנהל המערכת הוא מי שמפעיל את שרת ה-TCP ואת מסד הנתונים; אין לו מסך ניהול משתמשים מיוחד. השרת מאפשר למשתמש לחזור לפרויקטים ממחשב אחר באותה רשת מורשית. היעדים: מדידת RSSI לפי מזהה BSSID; הצגת פערי קליטה; בדיקת מיקום נתב לפני התקנה; תיעוד ושיתוף דוח; שמירת נתונים מופרדת לפי חשבון. התועלת האפשרית היא הקטנת ניסוי וטעייה והבנת אזורים חלשים, ולא הבטחה לחיסכון כספי מדוד.
+
+| כלי | מדידה | חיזוי לפי מבנה | מיקום נתבים אוטומטי | סגמנטציית חדרים |
+|---|---|---|---|---|
+| WiFi Heat Map | RSSI לפי BSSID | מרחק וקירות | רשת + חיפוש אבולוציוני של נתב אחד | ONNX תואם ו-OCR, או fallback |
+| NetSpot | סקר מדידה | תכנון לפי קירות וחומרים | תכנון מיקומים; אופטימיזציה אוטומטית לא אומתה כאן | לא אומת במקור |
+| Ekahau AI Pro | שילוב נתוני סקר | תכנון לפי חומר וקיבולת | Auto-Planner | לא אומת במקור |
+| inSSIDer | סורק RSSI וערוצים | לא מתואר במקור שנבדק | לא מתואר | לא מתואר |
+
+ההשוואה מבוססת על תיאורי המוצרים במקורות להלן, לא בדיקה מעשית או טענה שאפשרות שלא תועדה אינה קיימת. הפרויקט הלימודי אינו מחליף ציוד מדידה מקצועי. הוא מוגבל לקומה אחת, נתב אחד בחיזוי, סריקה ב-Windows, מדגם מוגבל ותלות במודל וב-OCR. חיזוי אינו מתחשב בתפוסת הערוץ, דינמיקה של משתמשים או החזרי גלים מורכבים.
+
+### ב. האפיון — משתמשים, לו״ז וניהול סיכונים
+
+| סוג משתמש | פעולות מרכזיות |
+|---|---|
+| אורח | הרשמה, התחברות בסיסמה או Google |
+| משתמש מזוהה | כיול, מדידות, תכנון, אופטימיזציה, ייצוא, שמירה וטעינה מקומית/בשרת, עריכת פרופיל, שינוי סיסמה ומחיקת חשבון |
+| מפעיל שרת | הכנת תעודה ו-pin, הגדרת פורט/כתובת/DB, הפעלת השרת, שמירה על נתוני המשתמשים; ללא גישה דרך ממשק הלקוח של משתמש אחר |
+
+| אבן דרך | תכנון מקורי (להשלמה) | מצב לפי המאגר |
+|---|---|---|
+| שרת והזדהות | — | קיימים |
+| TLS ופרוטוקול מסגרות | — | קיימים |
+| WLAN, דגימות ו-IDW | — | קיימים |
+| קירות וחיזוי | — | קיימים |
+| אופטימייזר ו-ONNX/OCR | — | קיימים בקוד; מודל ובדיקה נדרשים |
+| ניהול הפעלות ופרויקטים | — | שולבו ב-main ב-29.12.2026 |
+| חשבון ו-LAN | — | נוספו בעקבות דוח 28.12; בדיקת Windows נדרשת |
+| PDF וספר | — | קוד ייצוא ותיעוד קיימים; ראיות להפעלה נדרשות |
+
+| סיכון | השפעה | טיפול בקוד / פעולה נדרשת |
+|---|---|---|
+| ניתוק לקוח באמצע מסגרת | תקיעת שרת | תקרת אורך, timeout, try/catch; לבדוק |
+| 33 חיבורים בו-זמנית | עומס | SemaphoreSlim מגביל 32 מטפלים; לבדוק המתנה |
+| כניסות שגויות חוזרות | ניחוש סיסמה | מכסה לפי מייל ולפי IP, השהיה, BCrypt |
+| pin שגוי | התחזות לשרת או אי-זמינות | דחייה לפני שליחת פרטים, הפצת pin מאומתת |
+| כרטיס Wi-Fi או הרשאות מיקום | אין דגימות | הודעת שגיאה והרצת סריקה ברקע |
+| מסכה שגויה או מודל חסר | מיקום שגוי | חלון בדיקה, fallback קלאסי מסומן; בדיקת מרפסת בפועל |
+| מחיקה בטעות | אובדן פרויקט | אישור מחיקה ותיעוד שמירה מקומית |
+| נתוני מדידה רגישים | חשיפת מבנה ו-BSSID | אין לפרסם נתונים אמיתיים ללא רשות; שרת בעל הרשאות |
+
+### ג. הניתוח — פירוק יכולות לפעולות ואובייקטים
+
+| צד | יכולת ומהות | פעולות | אובייקטים |
+|---|---|---|---|
+| שרת | הרשמה | בדיקת מייל, שם וסיסמה; גיבוב והוספה | RequestRouter, AuthService, UserRepository |
+| שרת | התחברות | הגבלת ניסיונות, אימות BCrypt או Google, יצירת token | AuthService, LoginAttemptLimiter, SessionRepository |
+| שרת | ניהול הפעלה | אימות, תוקף, החלפה וביטול | SessionRepository |
+| שרת | פרויקטים | זיהוי בעלים; CRUD; אימות JSON והעברה | ProjectProtocol, ProjectRepository |
+| שרת | ניהול חשבון | טעינת פרופיל, שינוי שם, אימות מחדש ושינוי סיסמה/מחיקה | RequestRouter, AuthService, UserRepository |
+| שרת | ריבוי לקוחות | האזנה, TLS, פענוח, החזרת תשובה | TcpServer, ClientHandler, FrameCodec |
+| לקוח | מדידה | סריקה, BSSID, קואורדינטות, IDW | WifiScannerService, SamplePoint, HeatMapRenderer |
+| לקוח | תכנון | כיול, חומרי קיר, קו התנגשות והנחתה | WallSegment, WallMaterial, HeatMapRenderer |
+| לקוח | אופטימיזציה | מסכת פנים, נקודות כשרות, ניקוד מועמדים וחיפוש | IndoorAreaMask, RouterOptimizer |
+| לקוח | התמדה | JSON, תמונה, דגימות, קירות ושמירה אטומית או בשרת | ProjectStorage, NetworkClient |
+| לקוח | דוח | הפקת מפות, טבלאות ומתודולוגיה | WifiPdfReportService, MapReportRenderer |
+
+### ד. עיצוב וארכיטקטורה — רצפים ומבני נתונים
+
+```mermaid
+sequenceDiagram
+    participant C as WPF
+    participant S as ClientHandler
+    participant A as AuthService
+    participant D as SQLite
+    C->>S: TCP + TLS; check pinned certificate
+    S-->>C: Challenge nonce
+    C->>S: LOGIN (email, password, nonce)
+    S->>A: Validate credentials and rate limit
+    A->>D: Query BCrypt hash, issue session
+    D-->>A: Account and token digest storage
+    S-->>C: ProtocolResponse with token
+    C->>C: DPAPI protect token
+```
+
+```mermaid
+flowchart TD
+    A[MainWindow login] -->|verified| B[DashboardWindow]
+    A --> C[Registration / Google]
+    C --> A
+    B --> D[Live Survey]
+    B --> E[Predictive Plan]
+    E --> F[Indoor mask preview]
+    E --> G[Optimize router]
+    B --> H[Server projects]
+    B --> I[Account settings]
+    B --> J[User manual]
+    B --> K[PDF report]
+    I -->|password changed or deleted| A
+    B -->|logout| A
+```
+
+טבלת מבני נתונים: Users.Id הוא INTEGER ומפתח ראשי; Users.Name, Email ו-Password הם TEXT; Email ייחודי ו-Password מכיל BCrypt או סימון חשבון Google. Projects.Id ו-UserId הם INTEGER (מפתח זר), Name ו-MetadataJson הם TEXT; UpdatedAt הוא INTEGER. Sessions.UserId מפתח זר, TokenHash הוא TEXT ייחודי, ExpiresAt INTEGER. Samples ו-Walls נקשרות ב-ProjectId ומספר סידורי; הקואורדינטות וה-RSSI מסוג REAL. מחיקה של משתמש מוחקת ישויות תלויות באמצעות ON DELETE CASCADE. לדוגמה סינתטית בלבד: משתמש מזהה 1, name Test, כתובת test@example.test, גיבוב לא מוצג; פרויקט מזהה 1, UserId 1, שם Demo.
+
+קובץ WifiMapProject: Format (string), Version (int), FloorPlanFileName ו-FloorPlanBase64 (string), MapUnitsPerMeter (double), ScaleCalibrated (bool), SurveyBssid/SurveySsid (string?), Samples (List של SurveySampleData: X,Y,Rssi מסוג double), Walls (List של WallData: X1,Y1,X2,Y2,CustomAttenuationDb מסוג double, Material string), RouterPosition (MapPointData? עם X,Y), ShowPredictiveWorkspace (bool). המידע נשמר בגרסת פורמט 1. המקומי מגביל את הקובץ ל-40 MiB; העברה ברשת ל-8 MiB. השרת מפריד דגימות וקירות לטבלאות.
+
+טבלת הודעות מלאה: [docs/network-protocol.md](network-protocol.md). דוגמת מסגרת JSON ללא אסימון אמיתי: {"Command":"LIST_PROJECTS","Arguments":["test-token"],"Nonce":"test-nonce"}. זו דוגמת מבנה בלבד, לא בקשה תקפה. תשובה כוללת Success, Code ובמידת הצורך Projects, Token או נתוני חשבון. ב-SAVE_PROJECT נשלחת תשובת Ready לפני העברת הפרויקט. חיבור אחד לכל פקודה נבחר לצורך פישוט בידוד שגיאות והגבלת זמן, במחיר תקורה של handshake בכל פעולה.
+
+### ד.1 חלופות אלגוריתמיות ואבטחה
+
+IDW פשוט לחישוב ואינו דורש התאמת מודל סטטיסטי; Kriging משתמש במודל שונות מרחבית ועשוי לחשב אי-ודאות אך דורש יותר הנחות ונתונים. אינטרפולציה לינארית על משולשים מוגבלת על ידי פיזור הדגימות. מודל path loss מבטא בקירוב RSSI(d)=Ptx−(20·log10(d)+40)−ΣLwalls בהתאם לקוד. Ray tracing מלא מדויק יותר פוטנציאלית אך דורש מידע גאומטרי ופיזיקלי רב יותר. חיפוש רשת בוחן מיקומים בדידים; האלגוריתם האבולוציוני בקוד משפר מועמדים לאורך 20 דורות, אוכלוסייה 32 ו-4 אליטות. Crossover משלב מועמדים, mutation משנה מיקום, והמסכה מונעת בחירת נקודות שאינן מוגדרות פנימיות. אין הוכחת אופטימום גלובלי. זיהוי ONNX משתמש במודל תואם, לא אימון עצמאי; OCR מסייע לגלות תוויות חוץ.
+
+TLS מגן על סודיות ושלמות התעבורה; pinning מצמצם סיכוני MITM בתנאי שה-pin הופץ בערוץ אמין. אין לדלג על בדיקת hostname. SQL injection מצטמצם באמצעות פרמטרים, BCrypt מאט ניחוש לא מקוון, ושמירת SHA-256 של token אקראי מגינה מפני שימוש ישיר בנתון מתוך DB. מגבלות כמות וגודל ופסקי זמן מצמצמים DoS אך אינם הגנה מוחלטת. הגבלת login בזיכרון מתאפסת באתחול; IP משותף עלול להיחסם. DPAPI מגן על ההפעלה המקומית אך תהליך זדוני תחת אותו חשבון Windows עדיין עלול לגשת אליה. אין חשיפה מומלצת לאינטרנט. יש להשתמש בנתוני דמה בבחינה.
+
+### ו. הקוד — מודולים, חוזים ודוגמאות
+
+| מודול | תפקיד |
+|---|---|
+| System.Net.Sockets, System.Net.Security | TCP ו-SslStream |
+| System.Security.Cryptography, X509Certificates | גיבוב, token אקראי, pin, תעודה, DPAPI |
+| System.Text.Json | קידוד הודעות וקובץ פרויקט |
+| Microsoft.Data.Sqlite | פקודות SQL, טרנזקציות |
+| BCrypt.Net | גיבוב ואימות סיסמה |
+| Google.Apis.Auth | אישורי Google |
+| Microsoft.ML.OnnxRuntime | הסקת מודל |
+| Windows.Media.Ocr | זיהוי טקסט |
+| System.Runtime.InteropServices | P/Invoke וזיכרון לא מנוהל |
+| QuestPDF | עימוד ויצירת PDF |
+| WPF | XAML, Canvas, bitmap, אירועים |
+
+חוזי פעולות מרכזיות:
+
+| מחלקה ופעולה | קלט | פלט / אחריות |
+|---|---|---|
+| TcpServer.RunAsync | CancellationToken | Task; מאזין ומעביר טיפול ל-ClientHandler |
+| ClientHandler.HandleAsync | TcpClient, CancellationToken | Task; חיבור TLS, nonce ובקשה מוגבלת |
+| RequestRouter.ProcessAsync | ProtocolRequest וכתובת | ProtocolResponse; ניתוב פקודה |
+| AuthService.LoginAsync | מייל, סיסמה, כתובת | תשובה עם token או שגיאה |
+| UserRepository.UpdatePasswordAsync | id, hash קודם וחדש | bool; עדכון וביטול הפעלה בטרנזקציה |
+| SessionRepository.GetUserIdAsync | token | long?; מזהה משתמש מאומת או null |
+| ProjectRepository.SaveAsync | owner, id?, name, JSON | long?; שמירה מורשית |
+| FrameCodec.ReadAsync | Stream ו-token ביטול | טיפוס JSON; דחיית אורכי מסגרת לא חוקיים |
+| TlsConfiguration.ValidateServerCertificate | תעודה, שגיאות TLS, pin | bool |
+| WifiScannerService.ScanNetworks | ללא | List של AccessPointInfo |
+| HeatMapRenderer.PredictRssi | מיקום נתב ונקודה, קירות, קנה מידה | double ב-dBm |
+| IndoorAreaMask.Detect | BitmapSource, מידות וקירות | מסכה או שגיאה במודל לא תואם |
+| RouterOptimizer.FindBest | תמונת קומה, קירות ומצב תכנון | RouterOptimizationResult |
+| ProjectStorage.Serialize/Deserialize | מודל פרויקט ותמונה / JSON | string / LoadedWifiMapProject |
+| AccountSettingsWindow | token מוכר ללקוח | UI; פעולות חשבון דרך השרת |
+
+דוגמאות קוד קצרות מן המימוש:
+```csharp
+int length = BinaryPrimitives.ReadInt32BigEndian(header);
+if (length <= 0 || length > MaxFrameBytes)
+    throw new InvalidDataException("Invalid incoming frame size.");
+```
+האורך נבדק לפני הקצאת buffer. השרת משתמש בקריאה מלאה כדי לטפל ב-TCP, שאינו מבטיח התאמה בין send ל-read.
+
+```csharp
+private readonly SemaphoreSlim _slots = new(32, 32);
+await _slots.WaitAsync(cancellationToken);
+```
+הקצאת חריץ מתבצעת לפני קבלת חיבור; בסיום הטיפול השרת משחרר אותה.
+
+```csharp
+CryptographicOperations.FixedTimeEquals(
+    SHA256.HashData(certificate.GetRawCertData()), trustedPin)
+```
+ההשוואה היא לטביעת האצבע המקומית ולא למידע מהחיבור הראשון. נבדקים גם תוקף ושם התעודה.
+
+P/Invoke: במחלקת WifiScannerService מופעלות WlanOpenHandle, WlanScan, WlanGetNetworkBssList ו-WlanFreeMemory. בקוד BSS entry בגודל 360, offsets 0 (אורך SSID), 4 (בתי SSID), 40 (BSSID), 56 (RSSI). ערכים אלה חייבים להתאים ל-ABI של Windows. יש להסביר בבחינה מדוע בודקים ספירת רשומות וגודל זיכרון ומדוע משחררים את ההקצאה ב-finally. סריקה ברקע עם Task.Run שומרת על UI; מספר גרסת survey מונע הוספת דגימה ישנה לאחר החלפת מפה.
+
+### ז. בדיקות קופסה שחורה ואבטחה — תוספת
+
+| בדיקה | פעולה | צפוי | בפועל |
+|---|---|---|---|
+| T14 | שינוי סיסמה עם סיסמה שגויה | נדחה | טרם נבדק |
+| T15 | שינוי סיסמה נכונה | נדרשת התחברות חדשה; הישנה נדחית | טרם נבדק |
+| T16 | מחיקת חשבון ניסוי עם פרויקט | חשבון ונתוני שרת נמחקים; קובץ מקומי נשאר | טרם נבדק |
+| T17 | pin שגוי בלקוח | handshake נדחה | טרם נבדק |
+| T18 | מייל עם תחביר SQL | נדחה או מטופל כנתון בלבד | טרם נבדק |
+| T19 | הודעה מעל 64 KiB | נדחית לפני הקצאה | בדיקה אוטומטית קיימת, טרם הורצה |
+| T20 | ניתוק באמצע מסגרת | החיבור נסגר ושרת ממשיך | בדיקה אוטומטית חלקית; אינטגרציה טרם |
+| T21 | 33 חיבורים במקביל | עד 32 מטופלים; היתר ממתינים/נדחים | טרם נבדק |
+| T22 | קובץ מקומי פגום | הודעת שגיאה ללא שינוי הפרויקט | טרם נבדק |
+| T23 | כרטיס Wi-Fi כבוי | הודעת סריקה/רשימה ריקה | טרם נבדק |
+| T24 | חיבור LAN משני מחשבים | TLS תקין, רשימות נפרדות | טרם נבדק |
+| T25 | ניסיונות אימות Google חוזרים | assertion משומש נדחה | בדיקת digest קיימת; Google אמיתי טרם |
+
+יש להריץ scripts/test-all.ps1 ולשמור את תוצאת הקונסול. אין להחליף תוצאה אמיתית בהצהרת הצלחה. תעד לכל כשל תיקון, גרסת קוד ותאריך הרצה מחדש.
+
+### ח. מדריך התקנה והדגמה
+
+עץ קבצים עיקרי:
+```text
+WifiHeatMap1.sln
+Shared/                     protocol, TLS, configuration
+WifiHeatMap1/               WPF and algorithms
+  Models/floorplan_ai.onnx  optional local model
+WifiHeatMapServer/           TCP, authentication, repositories
+scripts/                    TLS setup, model install, tests
+tests/SmokeTests/           automated tests
+docs/                       project book and protocols
+```
+
+מסד הנתונים כברירת מחדל C:\MyDatabase\users.db; token מוצפן נמצא ב-%LOCALAPPDATA%\WifiHeatMap\session-token.dat; pin נמצא בתת-תיקיית tls. לפני הפעלה: התקן .NET 8 ו-Visual Studio Desktop Development, הרץ scripts/setup-local-tls.ps1, פתח את ה-sln והפעל שרת ולקוח. אפשר להגדיר LAN לפי [TLS setup](tls-setup.md); אין להעביר מפתח פרטי. להשלמת AI יש לבחור ONNX תואם ממקור ורישיון מאומתים באמצעות scripts/install-floorplan-model.ps1. בפרויקט קיימת חלופה קלאסית מסומנת.
+
+צילומים לביצוע: מסך התחברות והרשמה; Dashboard לאחר תמונה וכיול; Live Survey עם 3+ דגימות; Predictive Plan עם קירות; חלון AI; תוצאת אופטימייזר; Server Projects; Account Settings; PDF; קונסול שרת ושני מחשבים. צלם רק חשבונות ותוכניות דמה, בלי סיסמאות, pin או מזהה רשת פרטי. אין להציג תרשים כאילו הוא צילום מסך.
+
+### י. מקורות בסגנון APA (מידע טכני ומוצרים)
+
+- Kalervo, A., Ylioinas, J., Häikiö, M., Karhu, A., & Kannala, J. (2019). *CubiCasa5K: A dataset and an improved multi-task model for floorplan image analysis*. https://arxiv.org/abs/1904.01920 — סגמנטציית תוכנית קומה; לא הוכחה שמודל ONNX המקומי הוא ההפצה המקורית.
+- CubiCasa. (2019). *CubiCasa5K repository and license*. https://github.com/CubiCasa/CubiCasa5k — מקור הארכיטקטורה, כפוף לרישיון CC BY-NC 4.0 של המאגר; יש לברר רישיון קובץ הייצוא עצמו.
+- Microsoft. (n.d.). *Native Wi-Fi API*. https://learn.microsoft.com/windows/win32/nativewifi/native-wifi-portal — קריאות WLAN.
+- Microsoft. (n.d.). *SslStream class*. https://learn.microsoft.com/dotnet/api/system.net.security.sslstream — TLS וחיבור מאומת.
+- Microsoft. (n.d.). *WPF documentation*. https://learn.microsoft.com/dotnet/desktop/wpf/ — ממשק ואירועים.
+- SQLite. (n.d.). *Foreign key support*. https://sqlite.org/foreignkeys.html — קשרי ישויות ומחיקה מדורגת.
+- ONNX Runtime. (n.d.). *ONNX Runtime documentation*. https://onnxruntime.ai/docs/ — הרצת inference.
+- BCrypt.Net. (n.d.). *BCrypt.Net-Next*. https://github.com/BcryptNet/bcrypt.net — גיבוב סיסמאות.
+- QuestPDF. (n.d.). *Documentation*. https://www.questpdf.com/ — בניית דוח.
+- Shepard, D. (1968). A two-dimensional interpolation function for irregularly-spaced data. *Proceedings of the 1968 ACM National Conference*, 517–524. https://doi.org/10.1145/800186.810616 — רעיון IDW.
+- NetSpot. (n.d.). *WiFi planning*. https://www.netspotapp.com/wifi-planning/ — השוואת חלופת תכנון.
+- Cisco App Marketplace. (n.d.). *Ekahau AI Pro*. https://marketplace.cisco.com/en-US/apps/404912/ekahau-ai-pro — השוואת תכנון אוטומטי.
+- MetaGeek. (n.d.). *Understanding RSSI in Wi-Fi networks*. https://downloads.metageek.com/training/understanding-rssi/ — השוואת סריקת RSSI.
+
+### נספח: הכנה לבחינה
+
+הסבר במילים שלך: לחיצת יד TCP (SYN, SYN-ACK, ACK), מדוע TCP מתאים לתעבורה אמינה ו-UDP דורש מנגנוני אמינות נוספים, מדוע framing נדרש גם ב-TCP, מה שונה בין encryption לבין authentication, מהו pin, מהו גיבוב סיסמה לעומת הצפנה, איך הפעלה נשללת ומדוע מזהה בעלים בשרת חשוב. הדגם מחלקה בשינוי קטן בקוד, ואיך נבדקת בפועל. עבור האופטימייזר: הסבר preprocessing, בחירת room class, סף 0.70, סינון תוכנית ומגבלות. הצג מקורות ומי סייע בפיתוח באופן כן.
+
+נספח קוד נוצר באמצעות scripts/export-code-appendix.ps1 מהגרסה העדכנית. יש לצרף אותו למסמך ההגשה; לא לצרף database, תעודות, משקולות לא מורשות או פרטי משתמשים. על התלמיד להשלים רפלקציה אישית, פרטי שער, לו״ז מתוכנן לעומת בפועל, תוצאות בדיקות וצילומים אמיתיים. אין לטעון שהספר הסופי הושלם לפני כן.
+

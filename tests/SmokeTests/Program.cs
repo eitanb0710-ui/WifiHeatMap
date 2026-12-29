@@ -16,6 +16,14 @@ static async Task Reject<T>(Func<Task> action, string label) where T : Exception
     throw new Exception("FAIL: " + label);
 }
 
+var limiter = new LoginAttemptLimiter();
+for (int i = 0; i < 5; i++) Check(limiter.TryBegin("limit@example.test", "address"+i), "reserve login attempt " + i);
+Check(!limiter.TryBegin("LIMIT@example.test", "different-address"), "account-wide attempt cap");
+limiter.ResetAccount("limit@example.test", "address0");
+Check(limiter.TryBegin("limit@example.test", "address0"), "account limit reset");
+var ipLimiter = new LoginAttemptLimiter();
+for (int i = 0; i < 30; i++) ipLimiter.TryBegin("user"+i+"@example.test", "shared-ip");
+Check(!ipLimiter.TryBegin("another@example.test", "shared-ip"), "address-wide attempt cap");
 using var stream = new MemoryStream();
 await FrameCodec.WriteAsync(stream, new ProtocolRequest("PING", new[] { "שלום" }, "nonce"), default);
 stream.Position = 0;
@@ -71,8 +79,20 @@ try
     using var cmd = connection.CreateCommand();
     cmd.CommandText = "SELECT (SELECT COUNT(*) FROM Samples) + (SELECT COUNT(*) FROM Walls)";
     Check(Convert.ToInt64(await cmd.ExecuteScalarAsync()) == 0, "cascade deletion");
-    await sessions.RevokeAsync(token);
-    Check(await sessions.GetUserIdAsync(token) is null, "logout revokes session");
+    Check(await users.UpdateNameAsync(a, "Updated"), "profile update");
+    Check((await users.GetAccountAsync(a))?.Name == "Updated", "account metadata round trip");
+    Check(!await users.UpdatePasswordAsync(a, "wrong", "new-test-hash"), "stale credential update denied");
+    Check(await users.UpdatePasswordAsync(a, "fake-test-hash", "new-test-hash"), "password hash update");
+    Check(await sessions.GetUserIdAsync(token) is null, "password change revokes session");
+    Check(await users.GetPasswordHashAsync("a@example.test") == "new-test-hash", "new hash persisted");
+    token = await sessions.IssueAsync("a@example.test");
+    long owned = (await projects.SaveAsync(a, null, "cascade-test", json))!.Value;
+    Check(!await users.DeleteUserAsync(a, "wrong"), "stale credential delete denied");
+    Check(await users.DeleteUserAsync(a, "new-test-hash"), "delete user");
+    Check(await sessions.GetUserIdAsync(token) is null && await projects.LoadAsync(a, owned) is null, "account deletion cascades");
+    Check(await sessions.GetUserIdAsync(otherToken) == b, "other user's session intact");
+    await sessions.RevokeAsync(otherToken);
+    Check(await sessions.GetUserIdAsync(otherToken) is null, "logout revokes session");
 }
 finally { SqliteConnection.ClearAllPools(); Directory.Delete(dir, true); }
 Console.WriteLine("All smoke tests passed.");

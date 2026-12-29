@@ -12,7 +12,7 @@ internal sealed record ProtocolChallenge(string Nonce);
 internal sealed record ProtocolRequest(string Command, string[] Arguments, string? Nonce = null);
 internal sealed record ProjectSummary(long Id, string Name);
 internal sealed record ProtocolResponse(bool Success, string Code, string? Token = null,
-    ProjectSummary[]? Projects = null, long? ProjectId = null);
+    ProjectSummary[]? Projects = null, long? ProjectId = null, string? AccountName = null, string? AccountEmail = null, bool GoogleAccount = false);
 
 /// <summary>Reads and writes UTF-8 JSON frames with a 4-byte big-endian length.</summary>
 internal static class FrameCodec

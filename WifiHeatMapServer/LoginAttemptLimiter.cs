@@ -11,7 +11,7 @@ internal sealed class LoginAttemptLimiter
 
     public bool TryBegin(string email, string address)
     {
-        string key = address + "\n" + email.ToUpperInvariant();
+        string key = email.ToUpperInvariant();
         DateTimeOffset now = DateTimeOffset.UtcNow;
         lock (_gate)
         {
@@ -35,7 +35,7 @@ internal sealed class LoginAttemptLimiter
 
     public void ResetAccount(string email, string address)
     {
-        lock (_gate) _accounts.Remove(address + "\n" + email.ToUpperInvariant());
+        lock (_gate) _accounts.Remove(email.ToUpperInvariant());
     }
 
     private static void RemoveExpired(Dictionary<string, Window> windows, DateTimeOffset now)

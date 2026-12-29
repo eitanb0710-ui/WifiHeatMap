@@ -593,6 +593,18 @@ namespace WifiHeatMap1
         // LOGOUT
         // ==========================================
 
+        private void BtnAccountSettings_Click(object sender, RoutedEventArgs e)
+        {
+            if (SessionService.CurrentToken is not string token) return;
+            var settings = new AccountSettingsWindow(token) { Owner = this };
+            settings.ShowDialog();
+            if (!settings.RequiresSignIn) return;
+            SessionService.ClearSession();
+            _allowClose = true;
+            new MainWindow().Show();
+            Close();
+        }
+
         private async void BtnLogout_Click(
             object sender,
             RoutedEventArgs e)

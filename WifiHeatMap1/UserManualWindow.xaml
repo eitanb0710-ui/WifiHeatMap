@@ -112,7 +112,7 @@
                             <Border Style="{StaticResource Card}">
                                 <StackPanel>
                                     <TextBlock Text="4. Save or export" Style="{StaticResource Heading}"/>
-                                    <TextBlock Text="Save Project creates an editable .wifimap file. Export PDF Report creates a shareable, read-only report with both floor-plan views and technical details."
+                                    <TextBlock Text="Save Project creates an editable .wifimap file. Server Projects lists, saves, renames and deletes projects in your authenticated account. Account Settings changes your display name or password and can delete the account. Export PDF Report creates a shareable, read-only report."
                                                Style="{StaticResource Body}"/>
                                 </StackPanel>
                             </Border>
@@ -242,14 +242,14 @@
                             <Border Style="{StaticResource Card}">
                                 <StackPanel>
                                     <TextBlock Text="Optimization in PDF reports" Style="{StaticResource Heading}"/>
-                                    <TextBlock Text="When a virtual router exists, exporting a PDF recalculates the current and best grid-candidate coverage from the same captured project data. It does not modify the router or your project."
+                                    <TextBlock Text="When a virtual router exists, exporting a PDF recalculates the current and best estimated coverage using grid candidates and evolutionary search from the same captured project data. It does not modify the router or your project."
                                                Style="{StaticResource Body}"/>
                                 </StackPanel>
                             </Border>
                             <Border Style="{StaticResource Card}">
                                 <StackPanel>
                                     <TextBlock Text="Limitations" Style="{StaticResource Heading}"/>
-                                    <TextBlock Text="Candidate and receiving points are sampled on the entire rectangular image. The program does not yet distinguish rooms, outdoor areas, interference, furniture or mounting constraints. This is a modeled estimate, not guaranteed real-world coverage."
+                                    <TextBlock Text="The optimizer uses an indoor mask from a compatible ONNX room-segmentation model with OCR-assisted outdoor exclusion, or a labeled classical fallback. It evaluates grid candidates and evolves candidate positions using selection, crossover and mutation. Detection can be imperfect; inspect the preview. Interference, furniture and mounting constraints are not modeled."
                                                Style="{StaticResource Body}"/>
                                 </StackPanel>
                             </Border>

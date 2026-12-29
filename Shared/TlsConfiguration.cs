@@ -15,7 +15,7 @@ internal sealed class TlsConfigurationException : Exception
 /// <summary>Loads a locally provisioned trust pin and verifies the exact server certificate.</summary>
 internal static class TlsConfiguration
 {
-    public const string ServerName = "localhost";
+    public static string ServerName => NetworkSettings.ServerName;
     public const SslProtocols AllowedProtocols = SslProtocols.Tls12 | SslProtocols.Tls13;
 
     private static string PinPath => Path.Combine(

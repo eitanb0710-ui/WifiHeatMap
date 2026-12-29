@@ -3,6 +3,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.0" />
     <Compile Include="../../Shared/NetworkProtocol.cs" Link="NetworkProtocol.cs" />
+    <Compile Include="../../WifiHeatMapServer/LoginAttemptLimiter.cs" Link="LoginAttemptLimiter.cs" />
     <Compile Include="../../WifiHeatMapServer/UserRepository.cs" Link="UserRepository.cs" />
     <Compile Include="../../WifiHeatMapServer/SessionRepository.cs" Link="SessionRepository.cs" />
     <Compile Include="../../WifiHeatMapServer/ProjectRepository.cs" Link="ProjectRepository.cs" />

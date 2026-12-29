@@ -12,11 +12,11 @@ namespace WifiHeatMapServer;
 /// <summary>Handles one bounded JSON request per connection.</summary>
 internal sealed class ClientHandler
 {
-    private readonly LegacyProtocol _protocol;
+    private readonly RequestRouter _protocol;
     private readonly X509Certificate2 _certificate;
     private readonly ProjectProtocol _projects;
 
-    public ClientHandler(LegacyProtocol protocol, X509Certificate2 certificate, ProjectProtocol projects)
+    public ClientHandler(RequestRouter protocol, X509Certificate2 certificate, ProjectProtocol projects)
     {
         _protocol = protocol;
         _certificate = certificate;
@@ -50,7 +50,7 @@ internal sealed class ClientHandler
                     await FrameCodec.WriteAsync(stream, new ProtocolResponse(false, "InvalidNonce"), deadline.Token);
                     return;
                 }
-                string command = (request.Command is "LOGIN" or "SIGNUP" or "GOOGLE_AUTH" or "VERIFY_SESSION" or "LOGOUT" || ProjectProtocol.IsProjectCommand(request.Command))
+                string command = (request.Command is "LOGIN" or "SIGNUP" or "GOOGLE_AUTH" or "VERIFY_SESSION" or "LOGOUT" or "GET_ACCOUNT" or "UPDATE_PROFILE" or "CHANGE_PASSWORD" or "DELETE_ACCOUNT" || ProjectProtocol.IsProjectCommand(request.Command))
                     ? request.Command : "UNKNOWN";
                 Console.WriteLine($"[Socket Received] {command}");
 

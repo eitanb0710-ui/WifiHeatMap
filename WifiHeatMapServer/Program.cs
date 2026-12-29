@@ -27,11 +27,11 @@ internal static class Program
             var sessions = new SessionRepository(dbPath);
             await sessions.InitializeAsync();
             var auth = new AuthService(users, sessions, new LoginAttemptLimiter(), GoogleClientId);
-            var protocol = new LegacyProtocol(auth, sessions);
+            var protocol = new RequestRouter(auth, sessions);
             var projects = new ProjectRepository(dbPath);
             await projects.InitializeAsync();
             var handler = new ClientHandler(protocol, certificate, new ProjectProtocol(projects, sessions));
-            var server = new TcpServer(IPAddress.Loopback, NetworkSettings.Port, handler);
+            var server = new TcpServer(NetworkSettings.BindAddress, NetworkSettings.Port, handler);
 
             await server.RunAsync(shutdown.Token);
         }
