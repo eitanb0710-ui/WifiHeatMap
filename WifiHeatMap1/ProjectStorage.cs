@@ -73,6 +73,21 @@ namespace WifiHeatMap1
             WifiMapProject project,
             byte[] imageBytes)
         {
+            string json = Serialize(project, imageBytes);
+            string temp = path + ".tmp";
+            try
+            {
+                File.WriteAllText(temp, json);
+                File.Move(temp, path, true);
+            }
+            finally
+            {
+                if (File.Exists(temp)) File.Delete(temp);
+            }
+        }
+
+        public static string Serialize(WifiMapProject project, byte[] imageBytes, bool compact = false)
+        {
             if (imageBytes.Length == 0 ||
                 imageBytes.Length > MaxImageBytes)
             {
@@ -85,21 +100,8 @@ namespace WifiHeatMap1
             project.FloorPlanBase64 =
                 Convert.ToBase64String(imageBytes);
 
-            string json = JsonSerializer.Serialize(project, Options);
-            string temp = path + ".tmp";
-
-            try
-            {
-                File.WriteAllText(temp, json);
-                File.Move(temp, path, true);
-            }
-            finally
-            {
-                if (File.Exists(temp))
-                    File.Delete(temp);
-
-                project.FloorPlanBase64 = "";
-            }
+            try { return JsonSerializer.Serialize(project, compact ? null : Options); }
+            finally { project.FloorPlanBase64 = ""; }
         }
 
         public static LoadedWifiMapProject Load(string path)
@@ -110,8 +112,11 @@ namespace WifiHeatMap1
                     "Project file exceeds the 40 MB safety limit.");
             }
 
-            string json = File.ReadAllText(path);
+            return Deserialize(File.ReadAllText(path));
+        }
 
+        public static LoadedWifiMapProject Deserialize(string json)
+        {
             WifiMapProject data =
                 JsonSerializer.Deserialize<WifiMapProject>(
                     json, Options)
@@ -125,7 +130,7 @@ namespace WifiHeatMap1
                     "Unsupported project format or version.");
             }
 
-            if (data.FloorPlanBase64.Length > 36_000_000)
+            if (data.FloorPlanBase64 == null || data.FloorPlanBase64.Length > 36_000_000)
             {
                 throw new InvalidDataException(
                     "Embedded floor plan is too large.");
@@ -177,7 +182,7 @@ namespace WifiHeatMap1
 
             foreach (SurveySampleData s in data.Samples)
             {
-                if (!ValidCoordinate(s.X, s.Y) ||
+                if (s == null || !ValidCoordinate(s.X, s.Y) ||
                     !double.IsFinite(s.Rssi) ||
                     s.Rssi >= 0 || s.Rssi < -120)
                 {
@@ -188,7 +193,7 @@ namespace WifiHeatMap1
 
             foreach (WallData w in data.Walls)
             {
-                if (!ValidCoordinate(w.X1, w.Y1) ||
+                if (w == null || !ValidCoordinate(w.X1, w.Y1) ||
                     !ValidCoordinate(w.X2, w.Y2) ||
                     !Enum.TryParse<WallMaterial>(
                         w.Material, false, out _) ||

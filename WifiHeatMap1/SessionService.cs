@@ -12,6 +12,7 @@ public static class SessionService
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WifiHeatMap");
     private static readonly string SessionPath = Path.Combine(Folder, "session-token.dat");
     private static string? _currentToken;
+    internal static string? CurrentToken => _currentToken;
 
     // The old roaming AppData email file is deliberately ignored.
     public static void SaveSession(string token)

@@ -14,11 +14,13 @@ internal sealed class ClientHandler
 {
     private readonly LegacyProtocol _protocol;
     private readonly X509Certificate2 _certificate;
+    private readonly ProjectProtocol _projects;
 
-    public ClientHandler(LegacyProtocol protocol, X509Certificate2 certificate)
+    public ClientHandler(LegacyProtocol protocol, X509Certificate2 certificate, ProjectProtocol projects)
     {
         _protocol = protocol;
         _certificate = certificate;
+        _projects = projects;
     }
 
     public async Task HandleAsync(TcpClient client, CancellationToken cancellationToken)
@@ -48,11 +50,17 @@ internal sealed class ClientHandler
                     await FrameCodec.WriteAsync(stream, new ProtocolResponse(false, "InvalidNonce"), deadline.Token);
                     return;
                 }
-                string command = request.Command is "LOGIN" or "SIGNUP" or "GOOGLE_AUTH" or "VERIFY_SESSION" or "LOGOUT"
+                string command = (request.Command is "LOGIN" or "SIGNUP" or "GOOGLE_AUTH" or "VERIFY_SESSION" or "LOGOUT" || ProjectProtocol.IsProjectCommand(request.Command))
                     ? request.Command : "UNKNOWN";
                 Console.WriteLine($"[Socket Received] {command}");
 
                 string address = (client.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString() ?? "unknown";
+                if (ProjectProtocol.IsProjectCommand(request.Command))
+                {
+                    bool success = await _projects.HandleAsync(stream, request, deadline.Token);
+                    Console.WriteLine($"[Socket Sent] {(success ? "OK" : "ERROR")}");
+                    return;
+                }
                 ProtocolResponse response = await _protocol.ProcessAsync(request, address);
                 await FrameCodec.WriteAsync(stream, response, deadline.Token);
                 Console.WriteLine($"[Socket Sent] {(response.Success ? "OK" : "ERROR")}");

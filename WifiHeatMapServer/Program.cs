@@ -29,7 +29,9 @@ internal static class Program
             await sessions.InitializeAsync();
             var auth = new AuthService(users, sessions, new LoginAttemptLimiter(), GoogleClientId);
             var protocol = new LegacyProtocol(auth, sessions);
-            var handler = new ClientHandler(protocol, certificate);
+            var projects = new ProjectRepository(DbPath);
+            await projects.InitializeAsync();
+            var handler = new ClientHandler(protocol, certificate, new ProjectProtocol(projects, sessions));
             var server = new TcpServer(IPAddress.Loopback, Port, handler);
 
             await server.RunAsync(shutdown.Token);

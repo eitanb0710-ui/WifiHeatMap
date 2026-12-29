@@ -157,6 +157,9 @@
                                 Style="{StaticResource SecondaryButton}" Click="BtnSaveAs_Click"/>
                     </Grid>
 
+                    <Button Content="Server Projects" Margin="0,0,0,8"
+                            Style="{StaticResource SecondaryButton}" Click="BtnServerProjects_Click"/>
+
                     <!-- New PDF export: never changes or replaces the project file -->
                     <Button x:Name="BtnExportPdf" Content="Export PDF Report"
                             Background="#315E79" Margin="0,0,0,12"

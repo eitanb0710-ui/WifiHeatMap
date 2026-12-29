@@ -63,6 +63,8 @@ namespace WifiHeatMap1
         // SAVE / LOAD STATE
 
         private string? _projectPath;
+        private long? _serverProjectId;
+        private string? _serverProjectName;
         private bool _isDirty;
         private bool _allowClose;
 
@@ -192,46 +194,7 @@ namespace WifiHeatMap1
 
             try
             {
-                WifiMapProject data = new()
-                {
-                    FloorPlanFileName = _floorPlanFileName,
-
-                    MapUnitsPerMeter = _mapUnitsPerMeter,
-                    ScaleCalibrated = _scaleCalibrated,
-
-                    SurveyBssid = _surveyBssid,
-                    SurveySsid = _surveySsid,
-
-                    RouterPosition = _routerPosition.HasValue
-                        ? MapPointData.FromPoint(
-                            _routerPosition.Value)
-                        : null,
-
-                    ShowPredictiveWorkspace =
-                        !IsSurveyActive,
-
-                    Samples = _samples.Select(
-                        s => new SurveySampleData
-                        {
-                            X = s.Position.X,
-                            Y = s.Position.Y,
-                            Rssi = s.Rssi
-                        }).ToList(),
-
-                    Walls = _walls.Select(
-                        w => new WallData
-                        {
-                            X1 = w.Start.X,
-                            Y1 = w.Start.Y,
-                            X2 = w.End.X,
-                            Y2 = w.End.Y,
-
-                            Material = w.Material.ToString(),
-
-                            CustomAttenuationDb =
-                                w.CustomAttenuationDb
-                        }).ToList()
-                };
+                WifiMapProject data = CaptureProject();
 
                 ProjectStorage.Save(
                     path!,
@@ -239,6 +202,8 @@ namespace WifiHeatMap1
                     _floorPlanBytes);
 
                 _projectPath = path;
+                _serverProjectId = null;
+                _serverProjectName = null;
                 _isDirty = false;
 
                 UpdateProjectLabel();
@@ -292,109 +257,7 @@ namespace WifiHeatMap1
                 LoadedWifiMapProject loaded =
                     ProjectStorage.Load(dialog.FileName);
 
-                BitmapImage image = DecodeImage(
-                    loaded.FloorPlanBytes);
-
-                ValidatePositions(
-                    loaded.Project,
-                    image.Width,
-                    image.Height);
-
-                // Everything was decoded successfully.
-                ResetBothWorkflows();
-
-                _floorPlan = image;
-                _floorPlanBytes = loaded.FloorPlanBytes;
-
-                _floorPlanFileName = Path.GetFileName(
-                    loaded.Project.FloorPlanFileName);
-
-                _mapUnitsPerMeter =
-                    loaded.Project.MapUnitsPerMeter;
-
-                _scaleCalibrated =
-                    loaded.Project.ScaleCalibrated;
-
-                ConfigureFloorPlan(image);
-
-                // Restore the network identity.
-                _surveyBssid =
-                    loaded.Project.SurveyBssid;
-
-                _surveySsid =
-                    loaded.Project.SurveySsid;
-
-                RestoreSavedNetwork();
-
-                // Restore actual RSSI samples.
-                foreach (SurveySampleData s
-                         in loaded.Project.Samples)
-                {
-                    Point position = new Point(s.X, s.Y);
-
-                    _samples.Add(new SamplePoint
-                    {
-                        Position = position,
-                        Rssi = s.Rssi
-                    });
-
-                    AddSurveyMarker(
-                        _samples.Count,
-                        position,
-                        s.Rssi,
-                        _surveySsid ?? "Saved network",
-                        _surveyBssid ?? "");
-                }
-
-                // Restore walls and materials.
-                foreach (WallData w
-                         in loaded.Project.Walls)
-                {
-                    WallMaterial material =
-                        Enum.Parse<WallMaterial>(
-                            w.Material);
-
-                    WallSegment segment = new()
-                    {
-                        Start = new Point(w.X1, w.Y1),
-                        End = new Point(w.X2, w.Y2),
-
-                        Material = material,
-
-                        CustomAttenuationDb =
-                            w.CustomAttenuationDb
-                    };
-
-                    _walls.Add(segment);
-                    AddWallVisual(segment);
-                }
-
-                // Restore the virtual router.
-                if (loaded.Project.RouterPosition != null)
-                {
-                    PlaceRouter(
-                        loaded.Project.RouterPosition.ToPoint(),
-                        false);
-                }
-
-                // Restore the last selected workspace.
-                ModeTabs.SelectedItem =
-                    loaded.Project.ShowPredictiveWorkspace
-                        ? TabPlanning
-                        : TabSurvey;
-
-                UpdateScaleLabel();
-                UpdateCounters();
-                RefreshCurrentOverlay(false);
-
-                _projectPath = dialog.FileName;
-                _isDirty = false;
-
-                UpdateProjectLabel();
-
-                TxtStatus.Text =
-                    "Opened " +
-                    Path.GetFileName(dialog.FileName);
+                ApplyLoadedProject(loaded, dialog.FileName, null, null);
             }
             catch (Exception ex)
             {
@@ -407,6 +270,199 @@ namespace WifiHeatMap1
             }
         }
 
+
+        private WifiMapProject CaptureProject()
+        {
+            return new WifiMapProject()
+            {
+                FloorPlanFileName = _floorPlanFileName,
+
+                MapUnitsPerMeter = _mapUnitsPerMeter,
+                ScaleCalibrated = _scaleCalibrated,
+
+                SurveyBssid = _surveyBssid,
+                SurveySsid = _surveySsid,
+
+                RouterPosition = _routerPosition.HasValue
+                    ? MapPointData.FromPoint(
+                        _routerPosition.Value)
+                    : null,
+
+                ShowPredictiveWorkspace =
+                    !IsSurveyActive,
+
+                Samples = _samples.Select(
+                    s => new SurveySampleData
+                    {
+                        X = s.Position.X,
+                        Y = s.Position.Y,
+                        Rssi = s.Rssi
+                    }).ToList(),
+
+                Walls = _walls.Select(
+                    w => new WallData
+                    {
+                        X1 = w.Start.X,
+                        Y1 = w.Start.Y,
+                        X2 = w.End.X,
+                        Y2 = w.End.Y,
+
+                        Material = w.Material.ToString(),
+
+                        CustomAttenuationDb =
+                            w.CustomAttenuationDb
+                    }).ToList()
+            };
+        }
+
+        private void ApplyLoadedProject(LoadedWifiMapProject loaded, string? localPath, long? serverId, string? serverName)
+        {
+            BitmapImage image = DecodeImage(
+                loaded.FloorPlanBytes);
+
+            ValidatePositions(
+                loaded.Project,
+                image.Width,
+                image.Height);
+
+            // Everything was decoded successfully.
+            ResetBothWorkflows();
+
+            _floorPlan = image;
+            _floorPlanBytes = loaded.FloorPlanBytes;
+
+            _floorPlanFileName = Path.GetFileName(
+                loaded.Project.FloorPlanFileName);
+
+            _mapUnitsPerMeter =
+                loaded.Project.MapUnitsPerMeter;
+
+            _scaleCalibrated =
+                loaded.Project.ScaleCalibrated;
+
+            ConfigureFloorPlan(image);
+
+            // Restore the network identity.
+            _surveyBssid =
+                loaded.Project.SurveyBssid;
+
+            _surveySsid =
+                loaded.Project.SurveySsid;
+
+            RestoreSavedNetwork();
+
+            // Restore actual RSSI samples.
+            foreach (SurveySampleData s
+                     in loaded.Project.Samples)
+            {
+                Point position = new Point(s.X, s.Y);
+
+                _samples.Add(new SamplePoint
+                {
+                    Position = position,
+                    Rssi = s.Rssi
+                });
+
+                AddSurveyMarker(
+                    _samples.Count,
+                    position,
+                    s.Rssi,
+                    _surveySsid ?? "Saved network",
+                    _surveyBssid ?? "");
+            }
+
+            // Restore walls and materials.
+            foreach (WallData w
+                     in loaded.Project.Walls)
+            {
+                WallMaterial material =
+                    Enum.Parse<WallMaterial>(
+                        w.Material);
+
+                WallSegment segment = new()
+                {
+                    Start = new Point(w.X1, w.Y1),
+                    End = new Point(w.X2, w.Y2),
+
+                    Material = material,
+
+                    CustomAttenuationDb =
+                        w.CustomAttenuationDb
+                };
+
+                _walls.Add(segment);
+                AddWallVisual(segment);
+            }
+
+            // Restore the virtual router.
+            if (loaded.Project.RouterPosition != null)
+            {
+                PlaceRouter(
+                    loaded.Project.RouterPosition.ToPoint(),
+                    false);
+            }
+
+            // Restore the last selected workspace.
+            ModeTabs.SelectedItem =
+                loaded.Project.ShowPredictiveWorkspace
+                    ? TabPlanning
+                    : TabSurvey;
+
+            UpdateScaleLabel();
+            UpdateCounters();
+            RefreshCurrentOverlay(false);
+
+            _projectPath = localPath;
+            _serverProjectId = serverId;
+            _serverProjectName = serverName;
+            _isDirty = false;
+
+            UpdateProjectLabel();
+
+            TxtStatus.Text =
+                "Opened " +
+                (serverName ?? Path.GetFileName(localPath));
+        }
+
+        private void BtnServerProjects_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var manager = new ServerProjectsWindow(
+                    _floorPlanBytes == null ? null : CaptureProject(),
+                    _floorPlanBytes, _serverProjectId) { Owner = this };
+                manager.ShowDialog();
+
+                if (manager.SavedCurrentId is long saved)
+                {
+                    _serverProjectId = saved;
+                    _serverProjectName = manager.SavedCurrentName;
+                    _projectPath = null;
+                    _isDirty = false;
+                    UpdateProjectLabel();
+                    TxtStatus.Text = "Project saved on server.";
+                }
+                if (manager.DeletedCurrent && manager.SavedCurrentId is null)
+                {
+                    _serverProjectId = null;
+                    _serverProjectName = null;
+                    MarkDirty();
+                }
+                if (manager.RenamedCurrentName is string renamed && _serverProjectId != null)
+                {
+                    _serverProjectName = renamed;
+                    UpdateProjectLabel();
+                }
+
+                if (manager.OpenedProject is not null && ConfirmDiscard())
+                    ApplyLoadedProject(manager.OpenedProject, null, manager.OpenedId, manager.OpenedName);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Server project error: " + ex.Message, "Server Projects",
+                    MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
 
         // ==========================================
         // VALIDATE LOADED MAP OBJECT POSITIONS
@@ -531,9 +587,8 @@ namespace WifiHeatMap1
                 return;
 
             TxtProjectName.Text =
-                (_projectPath == null
-                    ? "Untitled project"
-                    : Path.GetFileName(_projectPath))
+                (_serverProjectName != null ? "Server: " + _serverProjectName :
+                    _projectPath == null ? "Untitled project" : Path.GetFileName(_projectPath))
                 +
                 (_isDirty ? "  * unsaved" : "");
         }
@@ -600,6 +655,8 @@ namespace WifiHeatMap1
                 _mapUnitsPerMeter = 35.0;
                 _scaleCalibrated = false;
                 _projectPath = null;
+                _serverProjectId = null;
+                _serverProjectName = null;
 
                 ConfigureFloorPlan(image);
                 UpdateScaleLabel();

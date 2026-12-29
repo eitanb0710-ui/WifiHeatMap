@@ -1,0 +1,43 @@
+<Window x:Class="WifiHeatMap1.ServerProjectsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Server Projects" Width="690" Height="500" MinWidth="600" MinHeight="420"
+        WindowStartupLocation="CenterOwner" Background="#152335" Foreground="#E7F0F7">
+    <Window.Resources>
+        <Style TargetType="Button">
+            <Setter Property="Margin" Value="0,0,8,8"/>
+            <Setter Property="Padding" Value="12,8"/>
+            <Setter Property="Background" Value="#E3EDF4"/>
+            <Setter Property="Foreground" Value="#152335"/>
+        </Style>
+    </Window.Resources>
+    <Grid Margin="22">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <DockPanel Margin="0,0,0,12">
+            <Button DockPanel.Dock="Right" Content="Refresh" Click="Refresh_Click"/>
+            <TextBlock Text="Your server projects" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center"/>
+        </DockPanel>
+        <ListBox x:Name="ProjectsList" Grid.Row="1" DisplayMemberPath="Name"
+                 SelectionChanged="ProjectsList_SelectionChanged"
+                 Background="#22374B" Foreground="#E7F0F7" BorderBrush="#456078" Padding="6"/>
+        <StackPanel Grid.Row="2" Margin="0,12,0,8">
+            <TextBlock Text="Project name" Margin="0,0,0,5"/>
+            <TextBox x:Name="NameBox" MaxLength="80" Padding="8" Text="My WiFi Map"/>
+        </StackPanel>
+        <WrapPanel Grid.Row="3">
+            <Button x:Name="SaveNewButton" Content="Save current as new" Click="SaveNew_Click"/>
+            <Button x:Name="UpdateButton" Content="Overwrite selected" Click="Update_Click"/>
+            <Button Content="Open selected" Click="Open_Click"/>
+            <Button Content="Rename" Click="Rename_Click"/>
+            <Button Content="Delete" Click="Delete_Click"/>
+            <Button Content="Close" Click="Close_Click"/>
+        </WrapPanel>
+        <TextBlock x:Name="StatusText" Grid.Row="4" Foreground="#B9D1E4" TextWrapping="Wrap"/>
+    </Grid>
+</Window>
