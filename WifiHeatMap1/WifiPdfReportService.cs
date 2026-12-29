@@ -361,7 +361,7 @@ namespace WifiHeatMap1
                             col.Item()
                                 .Text(
                                     "Red AP = current router; " +
-                                    "green BEST = suggested grid candidate. " +
+                                    "green BEST = suggested candidate. " +
                                     "Walls use material colors.")
                                 .FontColor(Slate);
 
@@ -504,7 +504,7 @@ namespace WifiHeatMap1
 
                                     row.RelativeItem().Element(c =>
                                         Stat(c,
-                                            "BEST GRID CANDIDATE",
+                                            "BEST CANDIDATE",
                                             $"{o.BestGridCoverage:F1}%"));
                                 });
 
@@ -576,11 +576,11 @@ namespace WifiHeatMap1
 
                             col.Item().Text(
                                 $"The program samples points across " +
-                                "the entire rectangular image and counts " +
+                                "detected indoor areas and counts " +
                                 "what fraction have modeled RSSI >= " +
                                 $"{data.TargetRssi:F0} dBm. " +
-                                "The highest-scoring grid candidate " +
-                                "is suggested; average RSSI breaks ties.");
+                                "Grid search and evolutionary refinement select a candidate " +
+                                "with average RSSI breaking ties.");
 
                             col.Item()
                                 .Text("Limitations")
@@ -591,11 +591,11 @@ namespace WifiHeatMap1
                             col.Item().Text(
                                 "This is a simplified mathematical " +
                                 "simulation, not a certified radio survey. " +
-                                "The algorithm does not recognize " +
-                                "room boundaries, suitable mounting " +
+                                "Indoor detection can misclassify rooms and outdoor areas. " +
+                                "It does not establish suitable mounting " +
                                 "positions, antenna patterns, interference, " +
                                 "furniture or channel congestion. " +
-                                "The best grid candidate is not necessarily " +
+                                "The suggested candidate is not necessarily " +
                                 "the globally optimal location.");
 
                             col.Item().Text(

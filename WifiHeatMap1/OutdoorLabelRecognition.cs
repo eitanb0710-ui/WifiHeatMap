@@ -15,12 +15,12 @@ namespace WifiHeatMap1
         private static readonly HashSet<string> Labels = new(StringComparer.OrdinalIgnoreCase)
         { "TERRACE", "BALCONY", "PATIO", "GARDEN", "COURTYARD", "PORCH", "DECK", "OUTDOOR" };
 
-        public static void Exclude(BitmapSource image, bool[] mask, bool[] walls,
+        public static bool Exclude(BitmapSource image, bool[] mask, bool[] walls,
             int iw, int ih, int ox, int oy, int size)
         {
             var engine = OcrEngine.TryCreateFromLanguage(new Language("en-US"));
             if (engine == null)
-                throw new InvalidOperationException("Install English (United States) OCR language support in Windows Settings.");
+                return false;
 
             double scale = Math.Min(2.0, OcrEngine.MaxImageDimension /
                 (double)Math.Max(image.PixelWidth, image.PixelHeight));
@@ -76,6 +76,7 @@ namespace WifiHeatMap1
                         " is connected to too much indoor space. Close the separating wall boundary and retry.");
                 foreach(int i in region) mask[i]=false;
             }
+            return true;
         }
     }
 }

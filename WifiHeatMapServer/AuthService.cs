@@ -82,6 +82,11 @@ internal sealed class AuthService
             if (string.IsNullOrWhiteSpace(payload.Email) || payload.EmailVerified != true)
                 return Error("InvalidGoogleToken");
 
+            // Keep a validated token digest past its expiration window (including clock skew).
+            if (!await _sessions.TryConsumeGoogleTokenAsync(idToken,
+                (payload.ExpirationTimeSeconds is long expiry ? expiry : DateTimeOffset.UtcNow.AddDays(1).ToUnixTimeSeconds()) + 300))
+                return Error("GoogleTokenReused");
+
             // Avoid silently linking a Google identity to an existing password account.
             await _users.TryCreateAsync(payload.Name ?? "Google User", payload.Email, UserRepository.GoogleAccountMarker);
             if (await _users.GetPasswordHashAsync(payload.Email) != UserRepository.GoogleAccountMarker)

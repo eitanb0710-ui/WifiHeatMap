@@ -22,16 +22,17 @@ namespace WifiHeatMap1
                     CustomAttenuationDb=w.CustomAttenuationDb
                 }).ToList();
                 double width=image.Width,height=image.Height;
-                var preview=await Task.Run(()=>IndoorAreaMask.Detect(image,width,height,walls).Preview());
+                var detected=await Task.Run(()=>IndoorAreaMask.Detect(image,width,height,walls));
+                var preview=detected.Preview();
                 var grid=new Grid();
                 grid.Children.Add(new Image {Source=image,Stretch=Stretch.Uniform});
                 grid.Children.Add(new Image {Source=preview,Stretch=Stretch.Uniform,IsHitTestVisible=false});
                 var panel=new DockPanel();
-                var legend=new TextBlock {Text="Green: included indoor area | Red: excluded area (including walls)",Margin=new Thickness(10),TextWrapping=TextWrapping.Wrap};
+                var legend=new TextBlock {Text=detected.DetectionMode + "\nGreen: included indoor area | Red: excluded area (including walls). Review before applying.",Margin=new Thickness(10),TextWrapping=TextWrapping.Wrap};
                 DockPanel.SetDock(legend,Dock.Top);
                 panel.Children.Add(legend);
                 panel.Children.Add(grid);
-                new Window {Owner=this,Title="AI indoor detection",Width=900,Height=700,Content=panel}.Show();
+                new Window {Owner=this,Title="Indoor detection",Width=900,Height=700,Content=panel}.Show();
             }
             catch(Exception ex)
             {

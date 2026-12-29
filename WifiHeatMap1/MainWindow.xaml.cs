@@ -153,7 +153,7 @@ namespace WifiHeatMap1
             {
                 UserCredential credential = await GoogleWebAuthorizationBroker.AuthorizeAsync(
                     new ClientSecrets { ClientId = GoogleClientId },
-                    new[] { "email", "profile" },
+                    new[] { "openid", "email", "profile" },
                     "user",
                     CancellationToken.None
                 );
@@ -163,6 +163,9 @@ namespace WifiHeatMap1
                 if (!string.IsNullOrEmpty(idToken))
                 {
                     ProtocolResponse response = await NetworkClient.SendAsync("GOOGLE_AUTH", idToken);
+                    if (response.Code == "GoogleTokenReused" && await credential.RefreshTokenAsync(CancellationToken.None)
+                        && !string.IsNullOrWhiteSpace(credential.Token.IdToken))
+                        response = await NetworkClient.SendAsync("GOOGLE_AUTH", credential.Token.IdToken);
 
                     if (response.Success && response.Token is not null)
                     {

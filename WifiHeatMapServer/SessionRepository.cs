@@ -28,8 +28,33 @@ internal sealed class SessionRepository
                 TokenHash TEXT NOT NULL UNIQUE,
                 ExpiresAt INTEGER NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS ConsumedGoogleTokens (
+                TokenHash TEXT PRIMARY KEY,
+                ExpiresAt INTEGER NOT NULL
+            );
             """;
         await command.ExecuteNonQueryAsync();
+    }
+
+    // Consume only validated Google assertions; persist a digest, never the bearer token.
+    public async Task<bool> TryConsumeGoogleTokenAsync(string token, long expiresAt)
+    {
+        string hash = Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(token)));
+        using var connection = new SqliteConnection(_connectionString);
+        await connection.OpenAsync();
+        using var tx = connection.BeginTransaction();
+        using var command = connection.CreateCommand();
+        command.Transaction = tx;
+        command.CommandText = "DELETE FROM ConsumedGoogleTokens WHERE ExpiresAt <= @Now;";
+        command.Parameters.AddWithValue("@Now", DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+        await command.ExecuteNonQueryAsync();
+        command.Parameters.Clear();
+        command.CommandText = "INSERT INTO ConsumedGoogleTokens(TokenHash,ExpiresAt) VALUES(@Hash,@Expiry) ON CONFLICT(TokenHash) DO NOTHING;";
+        command.Parameters.AddWithValue("@Hash",hash);
+        command.Parameters.AddWithValue("@Expiry",expiresAt);
+        bool inserted = await command.ExecuteNonQueryAsync() == 1;
+        tx.Commit();
+        return inserted;
     }
 
     public async Task<string> IssueAsync(string email)

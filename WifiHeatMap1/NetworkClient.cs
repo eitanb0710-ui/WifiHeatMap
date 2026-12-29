@@ -20,7 +20,7 @@ internal static class NetworkClient
             byte[] trustedPin = TlsConfiguration.ReadTrustedPin();
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
             using var client = new TcpClient();
-            await client.ConnectAsync("127.0.0.1", 5000, timeout.Token);
+            await client.ConnectAsync(NetworkSettings.Host, NetworkSettings.Port, timeout.Token);
 
             using NetworkStream networkStream = client.GetStream();
             using var stream = new SslStream(networkStream, leaveInnerStreamOpen: false);

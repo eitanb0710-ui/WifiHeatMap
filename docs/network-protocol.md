@@ -23,6 +23,6 @@ Response: JSON object containing Success (boolean), Code (string), and optional 
 
 JSON preserves delimiter characters within arguments. Logs contain command names and success/failure only, not credential bodies.
 
-**Transport security:** All frames now travel over authenticated TLS (1.2 or 1.3). See [TLS setup](tls-setup.md). See [session security](sessions.md) for the token storage, nonce and login limits. Google token re-use prevention is not yet implemented.
+**Transport security:** All frames now travel over authenticated TLS (1.2 or 1.3). See [TLS setup](tls-setup.md). See [session security](sessions.md) for the token storage, nonce and login limits. Validated Google ID-token re-use is rejected using stored token digests; Google sign-in requires a live integration test.
 
 See [server project storage](server-projects.md) for the authenticated two-phase upload/download frame format and limits.

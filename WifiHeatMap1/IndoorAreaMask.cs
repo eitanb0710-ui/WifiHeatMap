@@ -13,14 +13,16 @@ namespace WifiHeatMap1
     internal sealed class IndoorAreaMask
     {
         private const int Size = 512;
+        public string DetectionMode { get; }
         private readonly bool[] indoor;
         private readonly double width, height;
         private readonly int imageWidth, imageHeight, offsetX, offsetY;
 
         private IndoorAreaMask(bool[] mask, double w, double h,
-            int iw, int ih, int ox, int oy)
+            int iw, int ih, int ox, int oy, string detectionMode)
         {
             indoor = mask; width = w; height = h;
+            DetectionMode = detectionMode;
             imageWidth = iw; imageHeight = ih; offsetX = ox; offsetY = oy;
         }
 
@@ -50,12 +52,30 @@ namespace WifiHeatMap1
             return bitmap;
         }
 
+        // Available on a clean clone without downloading an unverified model.
+        private static IndoorAreaMask DetectClassical(BitmapSource image, double width, double height,
+            IReadOnlyList<WallSegment> walls)
+        {
+            var classical = ClassicalIndoorAreaMask.Detect(image, width, height, walls);
+            double scale = Size / (double)Math.Max(image.PixelWidth, image.PixelHeight);
+            int iw = Math.Max(1, (int)Math.Round(image.PixelWidth * scale));
+            int ih = Math.Max(1, (int)Math.Round(image.PixelHeight * scale));
+            int ox = (Size - iw) / 2, oy = (Size - ih) / 2;
+            var mask = new bool[Size * Size];
+            for (int y = 0; y < ih; y++)
+                for (int x = 0; x < iw; x++)
+                    mask[(y+oy)*Size+x+ox] = classical.Contains(
+                        new Point((x+0.5)*width/iw,(y+0.5)*height/ih));
+            return new IndoorAreaMask(mask,width,height,iw,ih,ox,oy,
+                "Classical fallback (AI model missing; verify outdoor areas)");
+        }
+
         public static IndoorAreaMask Detect(BitmapSource image,
             double width, double height, IReadOnlyList<WallSegment> walls)
         {
             string path = Path.Combine(AppContext.BaseDirectory, "Models", "floorplan_ai.onnx");
             if (!File.Exists(path))
-                throw new FileNotFoundException("Missing pretrained AI model. Copy floorplan_ai.onnx into the project's Models folder and rebuild.", path);
+                return DetectClassical(image, width, height, walls);
 
             // Preserve aspect ratio; pad unused pixels with white.
             double scale = Size / (double)Math.Max(image.PixelWidth, image.PixelHeight);
@@ -132,10 +152,11 @@ namespace WifiHeatMap1
                                 }
                 }
             }
-            OutdoorLabelRecognition.Exclude(image, mask, barriers, iw, ih, ox, oy, Size);
+            bool ocrAvailable = OutdoorLabelRecognition.Exclude(image, mask, barriers, iw, ih, ox, oy, Size);
             if (!mask.Any(v => v))
                 throw new InvalidOperationException("The neural network did not detect indoor rooms.");
-            return new IndoorAreaMask(mask,width,height,iw,ih,ox,oy);
+            return new IndoorAreaMask(mask,width,height,iw,ih,ox,oy,
+                ocrAvailable ? "Neural network + OCR" : "Neural network (English OCR unavailable)");
         }
     }
 }

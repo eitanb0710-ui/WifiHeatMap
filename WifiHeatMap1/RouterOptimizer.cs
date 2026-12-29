@@ -12,6 +12,7 @@ namespace WifiHeatMap1
         public double? PreviousCoveragePercent { get; init; }
         public int CandidateCount { get; init; }
         public int EvaluationPointCount { get; init; }
+        public string DetectionMode { get; init; } = "Unknown";
     }
 
     public static class RouterOptimizer
@@ -168,6 +169,7 @@ namespace WifiHeatMap1
                 BestCoveragePercent = bestCoverage,
                 PreviousCoveragePercent = previous,
                 CandidateCount = evaluated,
+                DetectionMode = indoor.DetectionMode,
                 EvaluationPointCount = receivers.Count
             };
         }

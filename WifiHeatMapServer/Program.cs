@@ -5,8 +5,6 @@ namespace WifiHeatMapServer;
 
 internal static class Program
 {
-    private const int Port = 5000;
-    private const string DbPath = @"C:\MyDatabase\users.db";
     private const string GoogleClientId = "493364826582-rtolus8ijpt1fv36f36lp7j3qeqe6cna.apps.googleusercontent.com";
 
     // Composition root: construct the services and start the server.
@@ -23,16 +21,17 @@ internal static class Program
         {
             using var certificate = TlsConfiguration.LoadServerCertificate();
             Console.WriteLine("[TLS] Local server certificate loaded.");
-            var users = new UserRepository(DbPath);
+            string dbPath = NetworkSettings.DatabasePath;
+            var users = new UserRepository(dbPath);
             await users.InitializeAsync();
-            var sessions = new SessionRepository(DbPath);
+            var sessions = new SessionRepository(dbPath);
             await sessions.InitializeAsync();
             var auth = new AuthService(users, sessions, new LoginAttemptLimiter(), GoogleClientId);
             var protocol = new LegacyProtocol(auth, sessions);
-            var projects = new ProjectRepository(DbPath);
+            var projects = new ProjectRepository(dbPath);
             await projects.InitializeAsync();
             var handler = new ClientHandler(protocol, certificate, new ProjectProtocol(projects, sessions));
-            var server = new TcpServer(IPAddress.Loopback, Port, handler);
+            var server = new TcpServer(IPAddress.Loopback, NetworkSettings.Port, handler);
 
             await server.RunAsync(shutdown.Token);
         }
