@@ -24,7 +24,11 @@ The script builds the solution and runs isolated SQLite/protocol smoke tests usi
 
 ## Documentation
 
-- [Project book draft (Hebrew)](docs/project-book-he.md)
+- [Project book draft (Hebrew, Word)](docs/WiFiHeatMap-ProjectBook-he.docx)
+- [Project book source (Markdown)](docs/project-book-he.md)
+- [Full source-code appendix](docs/code-appendix.md)
+- [Account management](docs/account-management.md)
+- [JARVIS remediation checklist](docs/jarvis-remediation.md)
 - [Network protocol and TLS](docs/network-protocol.md)
 - [Authentication, sessions and replay protection](docs/sessions.md)
 - [Server project storage](docs/server-projects.md)
