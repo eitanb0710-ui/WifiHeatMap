@@ -29,6 +29,7 @@ The script builds the solution and runs isolated SQLite/protocol smoke tests usi
 - [Full source-code appendix](docs/code-appendix.md)
 - [Account management](docs/account-management.md)
 - [JARVIS remediation checklist](docs/jarvis-remediation.md)
+- [Verified Windows build and smoke results](docs/test-results.md)
 - [Network protocol and TLS](docs/network-protocol.md)
 - [Authentication, sessions and replay protection](docs/sessions.md)
 - [Server project storage](docs/server-projects.md)
