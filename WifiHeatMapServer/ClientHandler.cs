@@ -1,4 +1,6 @@
 using System.Net.Sockets;
+using System.Net;
+using System.Security.Cryptography;
 using System.Net.Security;
 using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
@@ -37,12 +39,21 @@ internal sealed class ClientHandler
                     CertificateRevocationCheckMode = X509RevocationMode.NoCheck
                 }, deadline.Token);
                 Console.WriteLine($"[TLS] Secure connection established: {stream.SslProtocol}");
+                // A fresh challenge binds each request to this particular TLS connection.
+                string nonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+                await FrameCodec.WriteAsync(stream, new ProtocolChallenge(nonce), deadline.Token);
                 ProtocolRequest request = await FrameCodec.ReadAsync<ProtocolRequest>(stream, deadline.Token);
-                string command = request.Command is "LOGIN" or "SIGNUP" or "GOOGLE_AUTH"
+                if (!string.Equals(request.Nonce, nonce, StringComparison.Ordinal))
+                {
+                    await FrameCodec.WriteAsync(stream, new ProtocolResponse(false, "InvalidNonce"), deadline.Token);
+                    return;
+                }
+                string command = request.Command is "LOGIN" or "SIGNUP" or "GOOGLE_AUTH" or "VERIFY_SESSION" or "LOGOUT"
                     ? request.Command : "UNKNOWN";
                 Console.WriteLine($"[Socket Received] {command}");
 
-                ProtocolResponse response = await _protocol.ProcessAsync(request);
+                string address = (client.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString() ?? "unknown";
+                ProtocolResponse response = await _protocol.ProcessAsync(request, address);
                 await FrameCodec.WriteAsync(stream, response, deadline.Token);
                 Console.WriteLine($"[Socket Sent] {(response.Success ? "OK" : "ERROR")}");
             }

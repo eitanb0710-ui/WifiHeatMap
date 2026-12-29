@@ -25,8 +25,10 @@ internal static class Program
             Console.WriteLine("[TLS] Local server certificate loaded.");
             var users = new UserRepository(DbPath);
             await users.InitializeAsync();
-            var auth = new AuthService(users, GoogleClientId);
-            var protocol = new LegacyProtocol(auth);
+            var sessions = new SessionRepository(DbPath);
+            await sessions.InitializeAsync();
+            var auth = new AuthService(users, sessions, new LoginAttemptLimiter(), GoogleClientId);
+            var protocol = new LegacyProtocol(auth, sessions);
             var handler = new ClientHandler(protocol, certificate);
             var server = new TcpServer(IPAddress.Loopback, Port, handler);
 

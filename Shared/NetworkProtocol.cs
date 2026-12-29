@@ -7,8 +7,9 @@ using System.Threading.Tasks;
 
 namespace WifiHeatMap.Networking;
 
-internal sealed record ProtocolRequest(string Command, string[] Arguments);
-internal sealed record ProtocolResponse(bool Success, string Code);
+internal sealed record ProtocolChallenge(string Nonce);
+internal sealed record ProtocolRequest(string Command, string[] Arguments, string? Nonce = null);
+internal sealed record ProtocolResponse(bool Success, string Code, string? Token = null);
 
 /// <summary>Reads and writes UTF-8 JSON frames with a 4-byte big-endian length.</summary>
 internal static class FrameCodec
