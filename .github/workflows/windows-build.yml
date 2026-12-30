@@ -19,3 +19,5 @@ jobs:
         run: dotnet build WifiHeatMap1.sln --configuration Release
       - name: Run automated smoke tests
         run: dotnet run --project tests/SmokeTests/SmokeTests.csproj --configuration Release
+      - name: Build floor-plan model compatibility tool
+        run: dotnet build tools/ModelCheck/ModelCheck.csproj --configuration Release
