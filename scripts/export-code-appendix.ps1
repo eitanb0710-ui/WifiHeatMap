@@ -5,7 +5,7 @@ $lines = [System.Collections.Generic.List[string]]::new()
 $lines.Add('# WiFi Heat Map — Source code appendix')
 $lines.Add('')
 $lines.Add('Generated from the current checkout; includes source code, XAML and setup/test scripts only.')
-foreach ($folder in @('Shared','WifiHeatMapServer','WifiHeatMap1','scripts','tests')) {
+foreach ($folder in @('Shared','WifiHeatMapServer','WifiHeatMap1','scripts','tests','tools')) {
     $lines.Add("## $folder")
     $files = Get-ChildItem (Join-Path $root $folder) -Recurse -File |
         Where-Object { $_.Extension -in @('.cs','.xaml','.ps1','.csproj') -and $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } |
