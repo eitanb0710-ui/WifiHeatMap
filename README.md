@@ -24,7 +24,7 @@ The script builds the solution and runs isolated SQLite/protocol smoke tests usi
 
 ## Documentation
 
-- [Project book draft (Hebrew, Word)](docs/WiFiHeatMap-ProjectBook-he.docx)
+- [Project book draft (Hebrew, Word; 209 pages with code appendix)](docs/WiFiHeatMap-ProjectBook-he.docx)
 - [Project book source (Markdown)](docs/project-book-he.md)
 - [Full source-code appendix](docs/code-appendix.md)
 - [Account management](docs/account-management.md)
