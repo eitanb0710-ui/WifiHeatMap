@@ -26,6 +26,13 @@ namespace WifiHeatMap1
             Point? currentRouter,
             System.Windows.Media.Imaging.BitmapSource floorPlan)
         {
+            return FindBest(width,height,walls,mapUnitsPerMeter,targetRssi,currentRouter,floorPlan,null);
+        }
+
+        internal static RouterOptimizationResult FindBest(double width,double height,
+            IReadOnlyList<WallSegment> walls,double mapUnitsPerMeter,double targetRssi,
+            Point? currentRouter,System.Windows.Media.Imaging.BitmapSource floorPlan,IndoorAreaMask? approvedMask)
+        {
             if (width <= 0 ||
                 height <= 0 ||
                 mapUnitsPerMeter <= 0)
@@ -34,7 +41,7 @@ namespace WifiHeatMap1
                     "Invalid floor plan or calibration.");
             }
 
-            var indoor = IndoorAreaMask.Detect(floorPlan, width, height, walls);
+            var indoor = approvedMask ?? IndoorAreaMask.Detect(floorPlan, width, height, walls);
             double aspect = width / height;
 
             int candidateColumns = Math.Clamp(

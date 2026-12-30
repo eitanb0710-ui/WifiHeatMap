@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Microsoft.Data.Sqlite;
 using WifiHeatMap.Networking;
 using WifiHeatMapServer;
+using WifiHeatMap1;
 
 static void Check(bool condition, string label)
 {
@@ -15,6 +16,44 @@ static async Task Reject<T>(Func<Task> action, string label) where T : Exception
     catch (T) { Check(true, label); return; }
     throw new Exception("FAIL: " + label);
 }
+
+// Room-mask tests use synthetic logits and geometry, not model weights.
+float[] split = Enumerable.Repeat(-8f,12).ToArray();
+split[3]=3; split[4]=3; split[5]=2; split[1]=1;
+Check(RoomMaskRefinement.IsIndoor(RoomMaskRefinement.GroupProbabilities(split)),
+    "group indoor subtypes despite low individual confidence");
+float[] outdoor=Enumerable.Repeat(-8f,12).ToArray(); outdoor[1]=4;
+Check(!RoomMaskRefinement.IsIndoor(RoomMaskRefinement.GroupProbabilities(outdoor)),
+    "strong outdoor evidence excluded");
+float[] wallLogits=Enumerable.Repeat(-8f,12).ToArray();wallLogits[2]=4;
+Check(RoomMaskRefinement.IsBarrier(RoomMaskRefinement.GroupProbabilities(wallLogits)),
+    "strong wall evidence blocks");
+Check(!RoomMaskRefinement.IsIndoor(RoomMaskRefinement.GroupProbabilities(new float[12])),
+    "uniform uncertain logits not automatically included");
+const int maskSize=20;
+bool[] roomWalls=new bool[maskSize*maskSize];
+for(int i=2;i<=17;i++)
+{
+    roomWalls[2*maskSize+i]=roomWalls[17*maskSize+i]=true;
+    roomWalls[i*maskSize+2]=roomWalls[i*maskSize+17]=true;
+    roomWalls[i*maskSize+10]=true;
+}
+var roomMask=new bool[maskSize*maskSize];
+roomMask[10*maskSize+14]=true;
+RoomMaskRefinement.ReconcileLabels(roomMask,roomWalls,maskSize,0,0,maskSize,maskSize,
+    new [] { new RoomMaskRefinement.LabelSeed(6,9,true), new RoomMaskRefinement.LabelSeed(14,9,false) });
+Check(roomMask[10*maskSize+6], "bounded indoor OCR room recovered");
+Check(!roomMask[10*maskSize+14], "bounded outdoor OCR room excluded");
+Check(!roomMask[10*maskSize+10], "walls remain excluded");
+var mixedRoom=new bool[maskSize*maskSize]; mixedRoom[6*maskSize+6]=true;
+RoomMaskRefinement.ReconcileLabels(mixedRoom,roomWalls,maskSize,0,0,maskSize,maskSize,
+    new [] { new RoomMaskRefinement.LabelSeed(6,6,true), new RoomMaskRefinement.LabelSeed(6,9,false) });
+Check(mixedRoom[6*maskSize+6] && !mixedRoom[8*maskSize+6],
+    "conflicting OCR labels keep neural pixels rather than erase room");
+var openMask=new bool[maskSize*maskSize];openMask[8*maskSize+8]=true;
+RoomMaskRefinement.ReconcileLabels(openMask,new bool[openMask.Length],maskSize,0,0,maskSize,maskSize,
+    new [] { new RoomMaskRefinement.LabelSeed(3,3,false) });
+Check(openMask[8*maskSize+8], "edge-connected outdoor flood cannot erase house");
 
 var limiter = new LoginAttemptLimiter();
 for (int i = 0; i < 5; i++) Check(limiter.TryBegin("limit@example.test", "address"+i), "reserve login attempt " + i);

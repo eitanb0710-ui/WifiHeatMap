@@ -2,7 +2,7 @@
 
 ## What is known
 
-The app uses ONNX Runtime 1.20.1, preprocessing a floor-plan image to float RGB [1,3,512,512], padding white, normalizing to [-1,1], and reading the named output segmentation [1,44,512,512]. The expected class order is the CubiCasa-style 21 junction, 12 room and 11 icon channels. The room classifier excludes background, outdoor, wall and railing, requires probability >= 0.70, excludes manually drawn walls and applies English OCR label exclusion when available. The optimizer uses the resulting mask; the classical fallback is explicitly labeled and is not AI.
+The app uses ONNX Runtime 1.20.1, preprocessing a floor-plan image to float RGB [1,3,512,512], padding white, normalizing to [-1,1], and reading the named output segmentation [1,44,512,512]. The expected class order is the CubiCasa-style 21 junction, 12 room and 11 icon channels. The room classifier excludes background, outdoor, wall and railing, groups the probabilities of all interior classes (combined >= 0.55, peak >= 0.15, wall probability < 0.40), excludes manually drawn walls and reconciles English indoor/outdoor labels within bounded regions when available. The optimizer uses the resulting mask; the classical fallback is explicitly labeled and is not AI.
 
 The upstream architecture is described in [CubiCasa5K](https://github.com/CubiCasa/CubiCasa5k) and [Kalervo et al. (2019)](https://arxiv.org/abs/1904.01920). An export of that model is not automatically licensed for redistribution or even compatible. No actual model file is present in the repository as of the assessment. The model must be supplied from the original local project or an independently verified, authorized source. Do not claim pretrained weights have been installed until this step has happened.
 
@@ -75,3 +75,9 @@ This does not establish model provenance, semantic class order or prediction acc
 ```
 
 **Result: PASS** for file loading, expected tensor interface and finite synthetic inference. The model is not bundled in Git. The installer subsequently completed successfully on the student's Windows PC (console screenshot, 30 December 2026). SHA-256 of the installed file: `230768638C5BE684006CBB52E1D204BD502EDA1450134256545161050B44B3FB`. Local installation and compatibility are verified; original checkpoint/export license, application mask and real-plan evaluation remain pending.
+
+## Colored floor-plan regression — 30 December 2026
+
+The initial client screenshot confirmed real application inference and OCR, but the mask wrongly excluded the living room, laundry, and most of the dining room, and left furniture-shaped holes in other rooms. This is an observed functional failure, not a successful accuracy result. The revised pipeline groups indoor subtype probabilities, rejects uniform uncertainty, uses wall-bounded OCR regions for positive and negative labels, and avoids flooding across conflicting or edge-connected labels. The user can also include or exclude polygons in the review window, undo corrections, and select **Use this mask**. The same reviewed mask is used by router optimization until a planning edit invalidates the revision. Corrections are session-only, not stored with the project. They are not evidence of raw AI accuracy. Manual wall strokes remain excluded.
+
+Retest the same colored plan with no manual corrections first; compare the living room, laundry, dining room, terrace, patio and other rooms. Then test correction polygons independently. Record the green/red output and candidate position. Model accuracy after the revision is unverified pending this retest.

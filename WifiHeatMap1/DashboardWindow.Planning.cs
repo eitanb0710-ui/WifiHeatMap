@@ -274,6 +274,7 @@ namespace WifiHeatMap1
             Point? current = _routerPosition;
             BitmapImage floorPlanSnapshot = _floorPlan!;
             int revision = _planningRevision;
+            var approvedMask = _reviewedMaskRevision == revision ? _reviewedMask : null;
 
             try
             {
@@ -286,7 +287,7 @@ namespace WifiHeatMap1
                             scale,
                             threshold,
                             current,
-                            floorPlanSnapshot));
+                            floorPlanSnapshot, approvedMask));
 
                 // Do not apply an outdated result.
                 if (revision != _planningRevision ||

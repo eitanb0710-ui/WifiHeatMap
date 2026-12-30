@@ -15,13 +15,15 @@ namespace WifiHeatMap1
         private const int Size = 512;
         public string DetectionMode { get; }
         private readonly bool[] indoor;
+        private readonly bool[] manualWalls;
         private readonly double width, height;
         private readonly int imageWidth, imageHeight, offsetX, offsetY;
 
         private IndoorAreaMask(bool[] mask, double w, double h,
-            int iw, int ih, int ox, int oy, string detectionMode)
+            int iw, int ih, int ox, int oy, string detectionMode, bool[]? hardWalls = null)
         {
             indoor = mask; width = w; height = h;
+            manualWalls = hardWalls ?? new bool[Size * Size];
             DetectionMode = detectionMode;
             imageWidth = iw; imageHeight = ih; offsetX = ox; offsetY = oy;
         }
@@ -66,8 +68,10 @@ namespace WifiHeatMap1
                 for (int x = 0; x < iw; x++)
                     mask[(y+oy)*Size+x+ox] = classical.Contains(
                         new Point((x+0.5)*width/iw,(y+0.5)*height/ih));
+            var hardWalls = RasterizeWalls(walls,width,height,iw,ih,ox,oy);
+            for (int i=0;i<mask.Length;i++) if(hardWalls[i]) mask[i]=false;
             return new IndoorAreaMask(mask,width,height,iw,ih,ox,oy,
-                "Classical fallback (AI model missing; verify outdoor areas)");
+                "Classical fallback (AI model missing; verify outdoor areas)", hardWalls);
         }
 
         public static IndoorAreaMask Detect(BitmapSource image,
@@ -108,30 +112,34 @@ namespace WifiHeatMap1
             if (!logits.Dimensions.SequenceEqual(new int[] {1,44,Size,Size}))
                 throw new InvalidOperationException("Unexpected floor plan model output dimensions.");
 
-            // CubiCasa5K: 21 junction channels, 12 room classes, 11 icon classes.
-            // Exclude background (0), outdoor (1), wall (2), railing (8).
+            // Group probabilities across all interior room classes. A good room
+            // can have uncertain kitchen/living/bedroom subtype, but still a
+            // high combined probability of belonging inside the building.
             bool[] mask = new bool[Size * Size];
             bool[] barriers = new bool[Size * Size];
+            bool[] hardWalls = RasterizeWalls(walls,width,height,iw,ih,ox,oy);
+            Span<float> roomLogits = stackalloc float[12];
             for (int y = oy; y < oy + ih; y++)
                 for (int x = ox; x < ox + iw; x++)
                 {
-                    int best = 0;
-                    for (int k = 1; k < 12; k++)
-                        if (logits[0,21+k,y,x] > logits[0,21+best,y,x]) best = k;
-                    // Require confident indoor classification rather than accepting
-                    // a narrow win over the outdoor/background classes.
-                    barriers[y*Size+x] = best == 2 || best == 8;
-                    float max = logits[0,21+best,y,x];
-                    double sum = 0;
-                    for (int k = 0; k < 12; k++)
-                        sum += Math.Exp(logits[0,21+k,y,x] - max);
-                    double confidence = 1.0 / sum;
-                    mask[y*Size+x] = best >= 3 && best != 8 && confidence >= 0.70;
+                    for (int k=0;k<12;k++) roomLogits[k]=logits[0,21+k,y,x];
+                    var evidence=RoomMaskRefinement.GroupProbabilities(roomLogits);
+                    int i=y*Size+x;
+                    barriers[i]=RoomMaskRefinement.IsBarrier(evidence) || hardWalls[i];
+                    mask[i]=RoomMaskRefinement.IsIndoor(evidence) && !hardWalls[i];
                 }
 
-            // Manual wall geometry remains authoritative: exclude its rasterized
-            // footprint from receiver positions. RouterOptimizer also enforces
-            // clearance and uses the original material/attenuation for RSSI.
+            bool ocrAvailable = OutdoorLabelRecognition.Refine(image, mask, barriers, iw, ih, ox, oy, Size);
+            // An empty automatic mask can still be repaired in the preview. The
+            // optimizer already rejects zero indoor receiver points.
+            return new IndoorAreaMask(mask,width,height,iw,ih,ox,oy,
+                ocrAvailable ? "Neural network + room labels" : "Neural network (English OCR unavailable)", hardWalls);
+        }
+
+        private static bool[] RasterizeWalls(IReadOnlyList<WallSegment> walls,
+            double width,double height,int iw,int ih,int ox,int oy)
+        {
+            var result=new bool[Size*Size];
             foreach (var wall in walls)
             {
                 double x1 = ox + wall.Start.X / width * iw;
@@ -147,16 +155,37 @@ namespace WifiHeatMap1
                         for (int dx=-1;dx<=1;dx++)
                             if (x+dx>=0 && x+dx<Size && y+dy>=0 && y+dy<Size)
                                 {
-                                    mask[(y+dy)*Size+x+dx]=false;
-                                    barriers[(y+dy)*Size+x+dx]=true;
+                                    result[(y+dy)*Size+x+dx]=true;
                                 }
                 }
             }
-            bool ocrAvailable = OutdoorLabelRecognition.Exclude(image, mask, barriers, iw, ih, ox, oy, Size);
-            if (!mask.Any(v => v))
-                throw new InvalidOperationException("The neural network did not detect indoor rooms.");
-            return new IndoorAreaMask(mask,width,height,iw,ih,ox,oy,
-                ocrAvailable ? "Neural network + OCR" : "Neural network (English OCR unavailable)");
+            return result;
+        }
+
+        // The preview editor creates a new mask; the approved snapshot is then
+        // safe to pass to the optimizer's background task. Manual wall strokes
+        // always remain excluded, even when an inclusion polygon overlaps them.
+        internal IndoorAreaMask WithPolygon(IReadOnlyList<Point> polygon, bool include)
+        {
+            if (polygon.Count<3) throw new ArgumentException("Choose at least three corners.");
+            var corrected=(bool[])indoor.Clone();
+            for (int y=0;y<imageHeight;y++)
+                for (int x=0;x<imageWidth;x++)
+                {
+                    double px=(x+0.5)*width/imageWidth,py=(y+0.5)*height/imageHeight;
+                    bool inside=false;
+                    for(int i=0,j=polygon.Count-1;i<polygon.Count;j=i++)
+                    {
+                        Point a=polygon[i],b=polygon[j];
+                        if ((a.Y>py)!=(b.Y>py) &&
+                            px<(b.X-a.X)*(py-a.Y)/(b.Y-a.Y)+a.X) inside=!inside;
+                    }
+                    int cell=(y+offsetY)*Size+x+offsetX;
+                    if (inside) corrected[cell]=include && !manualWalls[cell];
+                }
+            return new IndoorAreaMask(corrected,width,height,imageWidth,imageHeight,
+                offsetX,offsetY, DetectionMode.Contains("manual correction") ? DetectionMode :
+                DetectionMode+" + manual correction",manualWalls);
         }
     }
 }

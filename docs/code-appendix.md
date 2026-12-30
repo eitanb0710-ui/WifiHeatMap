@@ -371,6 +371,7 @@ using System.Text.Json.Nodes;
 using Microsoft.Data.Sqlite;
 using WifiHeatMap.Networking;
 using WifiHeatMapServer;
+using WifiHeatMap1;
 
 static void Check(bool condition, string label)
 {
@@ -383,6 +384,44 @@ static async Task Reject<T>(Func<Task> action, string label) where T : Exception
     catch (T) { Check(true, label); return; }
     throw new Exception("FAIL: " + label);
 }
+
+// Room-mask tests use synthetic logits and geometry, not model weights.
+float[] split = Enumerable.Repeat(-8f,12).ToArray();
+split[3]=3; split[4]=3; split[5]=2; split[1]=1;
+Check(RoomMaskRefinement.IsIndoor(RoomMaskRefinement.GroupProbabilities(split)),
+    "group indoor subtypes despite low individual confidence");
+float[] outdoor=Enumerable.Repeat(-8f,12).ToArray(); outdoor[1]=4;
+Check(!RoomMaskRefinement.IsIndoor(RoomMaskRefinement.GroupProbabilities(outdoor)),
+    "strong outdoor evidence excluded");
+float[] wallLogits=Enumerable.Repeat(-8f,12).ToArray();wallLogits[2]=4;
+Check(RoomMaskRefinement.IsBarrier(RoomMaskRefinement.GroupProbabilities(wallLogits)),
+    "strong wall evidence blocks");
+Check(!RoomMaskRefinement.IsIndoor(RoomMaskRefinement.GroupProbabilities(new float[12])),
+    "uniform uncertain logits not automatically included");
+const int maskSize=20;
+bool[] roomWalls=new bool[maskSize*maskSize];
+for(int i=2;i<=17;i++)
+{
+    roomWalls[2*maskSize+i]=roomWalls[17*maskSize+i]=true;
+    roomWalls[i*maskSize+2]=roomWalls[i*maskSize+17]=true;
+    roomWalls[i*maskSize+10]=true;
+}
+var roomMask=new bool[maskSize*maskSize];
+roomMask[10*maskSize+14]=true;
+RoomMaskRefinement.ReconcileLabels(roomMask,roomWalls,maskSize,0,0,maskSize,maskSize,
+    new [] { new RoomMaskRefinement.LabelSeed(6,9,true), new RoomMaskRefinement.LabelSeed(14,9,false) });
+Check(roomMask[10*maskSize+6], "bounded indoor OCR room recovered");
+Check(!roomMask[10*maskSize+14], "bounded outdoor OCR room excluded");
+Check(!roomMask[10*maskSize+10], "walls remain excluded");
+var mixedRoom=new bool[maskSize*maskSize]; mixedRoom[6*maskSize+6]=true;
+RoomMaskRefinement.ReconcileLabels(mixedRoom,roomWalls,maskSize,0,0,maskSize,maskSize,
+    new [] { new RoomMaskRefinement.LabelSeed(6,6,true), new RoomMaskRefinement.LabelSeed(6,9,false) });
+Check(mixedRoom[6*maskSize+6] && !mixedRoom[8*maskSize+6],
+    "conflicting OCR labels keep neural pixels rather than erase room");
+var openMask=new bool[maskSize*maskSize];openMask[8*maskSize+8]=true;
+RoomMaskRefinement.ReconcileLabels(openMask,new bool[openMask.Length],maskSize,0,0,maskSize,maskSize,
+    new [] { new RoomMaskRefinement.LabelSeed(3,3,false) });
+Check(openMask[8*maskSize+8], "edge-connected outdoor flood cannot erase house");
 
 var limiter = new LoginAttemptLimiter();
 for (int i = 0; i < 5; i++) Check(limiter.TryBegin("limit@example.test", "address"+i), "reserve login attempt " + i);
@@ -464,7 +503,6 @@ try
 }
 finally { SqliteConnection.ClearAllPools(); Directory.Delete(dir, true); }
 Console.WriteLine("All smoke tests passed.");
-
 ~~~~
 
 ## tests/SmokeTests/SmokeTests.csproj
@@ -474,6 +512,7 @@ Console.WriteLine("All smoke tests passed.");
   <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.0" />
+    <Compile Include="../../WifiHeatMap1/RoomMaskRefinement.cs" Link="RoomMaskRefinement.cs" />
     <Compile Include="../../Shared/NetworkProtocol.cs" Link="NetworkProtocol.cs" />
     <Compile Include="../../WifiHeatMapServer/LoginAttemptLimiter.cs" Link="LoginAttemptLimiter.cs" />
     <Compile Include="../../WifiHeatMapServer/UserRepository.cs" Link="UserRepository.cs" />
@@ -481,7 +520,6 @@ Console.WriteLine("All smoke tests passed.");
     <Compile Include="../../WifiHeatMapServer/ProjectRepository.cs" Link="ProjectRepository.cs" />
   </ItemGroup>
 </Project>
-
 ~~~~
 
 ## WifiHeatMap1/AccountSettingsWindow.xaml
@@ -824,40 +862,131 @@ namespace WifiHeatMap1
 
 ~~~~csharp
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Shapes;
 
 namespace WifiHeatMap1
 {
     public partial class DashboardWindow
     {
+        private IndoorAreaMask? _reviewedMask;
+        private int _reviewedMaskRevision = -1;
+
         private async void BtnAiPreview_Click(object sender, RoutedEventArgs e)
         {
-            if (_floorPlan == null) return;
+            if (_floorPlan == null || _isOptimizing) return;
             BtnAiPreview.IsEnabled=false;
             try
             {
                 var image=_floorPlan;
+                int revision=_planningRevision;
                 var walls=_walls.Select(w=>new WallSegment
                 {
                     Start=w.Start, End=w.End, Material=w.Material,
                     CustomAttenuationDb=w.CustomAttenuationDb
                 }).ToList();
-                double width=image.Width,height=image.Height;
+                double width=PlanningCanvas.Width, height=PlanningCanvas.Height;
                 var detected=await Task.Run(()=>IndoorAreaMask.Detect(image,width,height,walls));
-                var preview=detected.Preview();
-                var grid=new Grid();
-                grid.Children.Add(new Image {Source=image,Stretch=Stretch.Uniform});
-                grid.Children.Add(new Image {Source=preview,Stretch=Stretch.Uniform,IsHitTestVisible=false});
-                var panel=new DockPanel();
-                var legend=new TextBlock {Text=detected.DetectionMode + "\nGreen: included indoor area | Red: excluded area (including walls). Review before applying.",Margin=new Thickness(10),TextWrapping=TextWrapping.Wrap};
+                if(revision!=_planningRevision) return;
+
+                var edited=_reviewedMaskRevision==revision && _reviewedMask!=null ? _reviewedMask : detected;
+                var history=new Stack<IndoorAreaMask>();
+                var corners=new List<Point>();
+                bool include=true;
+                bool drawing=false;
+
+                var grid=new Grid {Width=width,Height=height,ClipToBounds=true,Background=Brushes.White};
+                grid.Children.Add(new Image {Source=image,Stretch=Stretch.Fill,IsHitTestVisible=false});
+                var maskImage=new Image {Source=edited.Preview(),Stretch=Stretch.Fill,IsHitTestVisible=false};
+                grid.Children.Add(maskImage);
+                var overlay=new Canvas {IsHitTestVisible=false};
+                grid.Children.Add(overlay);
+                var view=new Viewbox {Stretch=Stretch.Uniform,Child=grid};
+                var panel=new DockPanel {Margin=new Thickness(10)};
+                var toolbar=new WrapPanel {Margin=new Thickness(0,0,0,8)};
+                DockPanel.SetDock(toolbar,Dock.Top);
+                panel.Children.Add(toolbar);
+                var legend=new TextBlock {TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,8)};
                 DockPanel.SetDock(legend,Dock.Top);
                 panel.Children.Add(legend);
-                panel.Children.Add(grid);
-                new Window {Owner=this,Title="Indoor detection",Width=900,Height=700,Content=panel}.Show();
+                panel.Children.Add(view);
+                var window=new Window {Owner=this,Title="Indoor detection — review and correct",
+                    Width=1100,Height=800,MinWidth=650,MinHeight=450,Content=panel};
+
+                void Refresh(string message="")
+                {
+                    maskImage.Source=edited.Preview();
+                    legend.Text=edited.DetectionMode+"\nGreen = include; red = exclude. "+
+                        (string.IsNullOrEmpty(message) ?
+                        "Review the plan. If needed, draw an indoor or outdoor polygon, apply it, then select Use this mask." : message);
+                }
+                void DrawCorners()
+                {
+                    overlay.Children.Clear();
+                    if(corners.Count==0) return;
+                    var line=new Polyline {Stroke=include?Brushes.LimeGreen:Brushes.OrangeRed,
+                        StrokeThickness=3,Points=new PointCollection(corners)};
+                    overlay.Children.Add(line);
+                    foreach(Point p in corners)
+                    {
+                        var dot=new Ellipse {Width=8,Height=8,Fill=Brushes.White,Stroke=Brushes.Black,StrokeThickness=1};
+                        Canvas.SetLeft(dot,p.X-4);Canvas.SetTop(dot,p.Y-4);
+                        overlay.Children.Add(dot);
+                    }
+                }
+                void AddButton(string title, Action action)
+                {
+                    var button=new Button {Content=title,Padding=new Thickness(9,5,9,5),
+                        Margin=new Thickness(0,0,6,5)};
+                    button.Click+=(_,_)=>action();
+                    toolbar.Children.Add(button);
+                }
+                void Start(bool add)
+                {
+                    corners.Clear(); include=add; drawing=true; DrawCorners();
+                    Refresh("Click the corners of the "+(add?"indoor":"outdoor")+" area in order, then Apply polygon.");
+                }
+                grid.MouseLeftButtonDown+=(_,args)=>
+                {
+                    if(!drawing || corners.Count>=100) return;
+                    var p=args.GetPosition(grid);
+                    corners.Add(new Point(Math.Clamp(p.X,0,width),Math.Clamp(p.Y,0,height)));
+                    DrawCorners();
+                };
+                AddButton("Include indoor polygon",()=>Start(true));
+                AddButton("Exclude outdoor polygon",()=>Start(false));
+                AddButton("Apply polygon",()=>
+                {
+                    if(corners.Count<3){Refresh("Choose at least three corners.");return;}
+                    history.Push(edited); edited=edited.WithPolygon(corners,include);
+                    corners.Clear();drawing=false;DrawCorners();Refresh("Correction applied to preview.");
+                });
+                AddButton("Undo",()=>
+                {
+                    if(corners.Count>0){corners.RemoveAt(corners.Count-1);DrawCorners();return;}
+                    if(history.Count>0){edited=history.Pop();Refresh();}
+                });
+                AddButton("Reset to AI",()=>
+                {
+                    corners.Clear();drawing=false;history.Clear();edited=detected;
+                    DrawCorners();Refresh();
+                });
+                AddButton("Use this mask",()=>
+                {
+                    if(corners.Count>0){Refresh("Apply or reset the unfinished polygon first.");return;}
+                    _reviewedMask=edited;_reviewedMaskRevision=revision;
+                    ClearSuggestion();
+                    TxtOptimizerResult.Text="Reviewed indoor mask selected. Run optimization.";
+                    window.DialogResult=true;
+                });
+                Refresh();
+                window.ShowDialog();
             }
             catch(Exception ex)
             {
@@ -867,7 +996,6 @@ namespace WifiHeatMap1
         }
     }
 }
-
 ~~~~
 
 ## WifiHeatMap1/DashboardWindow.PdfExport.cs
@@ -1352,6 +1480,7 @@ namespace WifiHeatMap1
             Point? current = _routerPosition;
             BitmapImage floorPlanSnapshot = _floorPlan!;
             int revision = _planningRevision;
+            var approvedMask = _reviewedMaskRevision == revision ? _reviewedMask : null;
 
             try
             {
@@ -1364,7 +1493,7 @@ namespace WifiHeatMap1
                             scale,
                             threshold,
                             current,
-                            floorPlanSnapshot));
+                            floorPlanSnapshot, approvedMask));
 
                 // Do not apply an outdated result.
                 if (revision != _planningRevision ||
@@ -1983,7 +2112,6 @@ namespace WifiHeatMap1
 
     }
 }
-
 ~~~~
 
 ## WifiHeatMap1/DashboardWindow.Projects.cs
@@ -4138,13 +4266,15 @@ namespace WifiHeatMap1
         private const int Size = 512;
         public string DetectionMode { get; }
         private readonly bool[] indoor;
+        private readonly bool[] manualWalls;
         private readonly double width, height;
         private readonly int imageWidth, imageHeight, offsetX, offsetY;
 
         private IndoorAreaMask(bool[] mask, double w, double h,
-            int iw, int ih, int ox, int oy, string detectionMode)
+            int iw, int ih, int ox, int oy, string detectionMode, bool[]? hardWalls = null)
         {
             indoor = mask; width = w; height = h;
+            manualWalls = hardWalls ?? new bool[Size * Size];
             DetectionMode = detectionMode;
             imageWidth = iw; imageHeight = ih; offsetX = ox; offsetY = oy;
         }
@@ -4189,8 +4319,10 @@ namespace WifiHeatMap1
                 for (int x = 0; x < iw; x++)
                     mask[(y+oy)*Size+x+ox] = classical.Contains(
                         new Point((x+0.5)*width/iw,(y+0.5)*height/ih));
+            var hardWalls = RasterizeWalls(walls,width,height,iw,ih,ox,oy);
+            for (int i=0;i<mask.Length;i++) if(hardWalls[i]) mask[i]=false;
             return new IndoorAreaMask(mask,width,height,iw,ih,ox,oy,
-                "Classical fallback (AI model missing; verify outdoor areas)");
+                "Classical fallback (AI model missing; verify outdoor areas)", hardWalls);
         }
 
         public static IndoorAreaMask Detect(BitmapSource image,
@@ -4231,30 +4363,34 @@ namespace WifiHeatMap1
             if (!logits.Dimensions.SequenceEqual(new int[] {1,44,Size,Size}))
                 throw new InvalidOperationException("Unexpected floor plan model output dimensions.");
 
-            // CubiCasa5K: 21 junction channels, 12 room classes, 11 icon classes.
-            // Exclude background (0), outdoor (1), wall (2), railing (8).
+            // Group probabilities across all interior room classes. A good room
+            // can have uncertain kitchen/living/bedroom subtype, but still a
+            // high combined probability of belonging inside the building.
             bool[] mask = new bool[Size * Size];
             bool[] barriers = new bool[Size * Size];
+            bool[] hardWalls = RasterizeWalls(walls,width,height,iw,ih,ox,oy);
+            Span<float> roomLogits = stackalloc float[12];
             for (int y = oy; y < oy + ih; y++)
                 for (int x = ox; x < ox + iw; x++)
                 {
-                    int best = 0;
-                    for (int k = 1; k < 12; k++)
-                        if (logits[0,21+k,y,x] > logits[0,21+best,y,x]) best = k;
-                    // Require confident indoor classification rather than accepting
-                    // a narrow win over the outdoor/background classes.
-                    barriers[y*Size+x] = best == 2 || best == 8;
-                    float max = logits[0,21+best,y,x];
-                    double sum = 0;
-                    for (int k = 0; k < 12; k++)
-                        sum += Math.Exp(logits[0,21+k,y,x] - max);
-                    double confidence = 1.0 / sum;
-                    mask[y*Size+x] = best >= 3 && best != 8 && confidence >= 0.70;
+                    for (int k=0;k<12;k++) roomLogits[k]=logits[0,21+k,y,x];
+                    var evidence=RoomMaskRefinement.GroupProbabilities(roomLogits);
+                    int i=y*Size+x;
+                    barriers[i]=RoomMaskRefinement.IsBarrier(evidence) || hardWalls[i];
+                    mask[i]=RoomMaskRefinement.IsIndoor(evidence) && !hardWalls[i];
                 }
 
-            // Manual wall geometry remains authoritative: exclude its rasterized
-            // footprint from receiver positions. RouterOptimizer also enforces
-            // clearance and uses the original material/attenuation for RSSI.
+            bool ocrAvailable = OutdoorLabelRecognition.Refine(image, mask, barriers, iw, ih, ox, oy, Size);
+            // An empty automatic mask can still be repaired in the preview. The
+            // optimizer already rejects zero indoor receiver points.
+            return new IndoorAreaMask(mask,width,height,iw,ih,ox,oy,
+                ocrAvailable ? "Neural network + room labels" : "Neural network (English OCR unavailable)", hardWalls);
+        }
+
+        private static bool[] RasterizeWalls(IReadOnlyList<WallSegment> walls,
+            double width,double height,int iw,int ih,int ox,int oy)
+        {
+            var result=new bool[Size*Size];
             foreach (var wall in walls)
             {
                 double x1 = ox + wall.Start.X / width * iw;
@@ -4270,20 +4406,40 @@ namespace WifiHeatMap1
                         for (int dx=-1;dx<=1;dx++)
                             if (x+dx>=0 && x+dx<Size && y+dy>=0 && y+dy<Size)
                                 {
-                                    mask[(y+dy)*Size+x+dx]=false;
-                                    barriers[(y+dy)*Size+x+dx]=true;
+                                    result[(y+dy)*Size+x+dx]=true;
                                 }
                 }
             }
-            bool ocrAvailable = OutdoorLabelRecognition.Exclude(image, mask, barriers, iw, ih, ox, oy, Size);
-            if (!mask.Any(v => v))
-                throw new InvalidOperationException("The neural network did not detect indoor rooms.");
-            return new IndoorAreaMask(mask,width,height,iw,ih,ox,oy,
-                ocrAvailable ? "Neural network + OCR" : "Neural network (English OCR unavailable)");
+            return result;
+        }
+
+        // The preview editor creates a new mask; the approved snapshot is then
+        // safe to pass to the optimizer's background task. Manual wall strokes
+        // always remain excluded, even when an inclusion polygon overlaps them.
+        internal IndoorAreaMask WithPolygon(IReadOnlyList<Point> polygon, bool include)
+        {
+            if (polygon.Count<3) throw new ArgumentException("Choose at least three corners.");
+            var corrected=(bool[])indoor.Clone();
+            for (int y=0;y<imageHeight;y++)
+                for (int x=0;x<imageWidth;x++)
+                {
+                    double px=(x+0.5)*width/imageWidth,py=(y+0.5)*height/imageHeight;
+                    bool inside=false;
+                    for(int i=0,j=polygon.Count-1;i<polygon.Count;j=i++)
+                    {
+                        Point a=polygon[i],b=polygon[j];
+                        if ((a.Y>py)!=(b.Y>py) &&
+                            px<(b.X-a.X)*(py-a.Y)/(b.Y-a.Y)+a.X) inside=!inside;
+                    }
+                    int cell=(y+offsetY)*Size+x+offsetX;
+                    if (inside) corrected[cell]=include && !manualWalls[cell];
+                }
+            return new IndoorAreaMask(corrected,width,height,imageWidth,imageHeight,
+                offsetX,offsetY, DetectionMode.Contains("manual correction") ? DetectionMode :
+                DetectionMode+" + manual correction",manualWalls);
         }
     }
 }
-
 ~~~~
 
 ## WifiHeatMap1/MainWindow.xaml
@@ -5067,10 +5223,15 @@ namespace WifiHeatMap1
 {
     internal static class OutdoorLabelRecognition
     {
-        private static readonly HashSet<string> Labels = new(StringComparer.OrdinalIgnoreCase)
+        private static readonly HashSet<string> OutdoorLabels = new(StringComparer.OrdinalIgnoreCase)
         { "TERRACE", "BALCONY", "PATIO", "GARDEN", "COURTYARD", "PORCH", "DECK", "OUTDOOR" };
 
-        public static bool Exclude(BitmapSource image, bool[] mask, bool[] walls,
+        private static readonly HashSet<string> IndoorLabels = new(StringComparer.OrdinalIgnoreCase)
+        { "LIVING", "DINING", "KITCHEN", "BEDROOM", "BATH", "BATHROOM", "HALL", "LAUNDRY",
+          "GARAGE", "GYM", "CELLAR", "OFFICE", "STUDY", "TOILET", "WC", "PANTRY", "CLOSET",
+          "STORAGE", "CORRIDOR" };
+
+        public static bool Refine(BitmapSource image, bool[] mask, bool[] walls,
             int iw, int ih, int ox, int oy, int size)
         {
             var engine = OcrEngine.TryCreateFromLanguage(new Language("en-US"));
@@ -5090,52 +5251,26 @@ namespace WifiHeatMap1
             bitmap.CopyFromBuffer(writer.DetachBuffer());
             var result=engine.RecognizeAsync(bitmap).AsTask().GetAwaiter().GetResult();
 
-            // Close small gaps in detected and manually drawn wall boundaries.
-            bool[] blocked=(bool[])walls.Clone();
-            for(int y=1;y<size-1;y++)
-                for(int x=1;x<size-1;x++)
-                    if(walls[y*size+x])
-                        for(int dy=-1;dy<=1;dy++)
-                            for(int dx=-1;dx<=1;dx++)
-                                blocked[(y+dy)*size+x+dx]=true;
-
-            foreach(var word in result.Lines.SelectMany(line=>line.Words))
+            var labels=new List<RoomMaskRefinement.LabelSeed>();
+            foreach(var line in result.Lines)
             {
-                string label=word.Text.Trim('.',',',':',';','(',')');
-                if(!Labels.Contains(label)) continue;
-                var rect=word.BoundingRect;
-                int sx=ox+(int)((rect.X+rect.Width/2)/w*iw);
-                int sy=oy+(int)((rect.Y+rect.Height/2)/h*ih);
-                if(sx<ox || sx>=ox+iw || sy<oy || sy>=oy+ih) continue;
-                int seed=sy*size+sx;
-                if(blocked[seed]) continue;
-                var queue=new Queue<int>();
-                var region=new HashSet<int>();
-                queue.Enqueue(seed); region.Add(seed);
-                void Add(int x,int y)
+                foreach(var word in line.Words)
                 {
-                    if(x<ox || x>=ox+iw || y<oy || y>=oy+ih) return;
-                    int i=y*size+x;
-                    if(!blocked[i] && region.Add(i)) queue.Enqueue(i);
+                    string label=word.Text.Trim('.',',',':',';','(',')');
+                    bool outdoor=OutdoorLabels.Contains(label), indoor=IndoorLabels.Contains(label);
+                    if(!outdoor && !indoor) continue;
+                    var rect=word.BoundingRect;
+                    int sx=ox+(int)((rect.X+rect.Width/2)/w*iw);
+                    int sy=oy+(int)((rect.Y+rect.Height/2)/h*ih);
+                    if(sx>=ox && sx<ox+iw && sy>=oy && sy<oy+ih)
+                        labels.Add(new RoomMaskRefinement.LabelSeed(sx,sy,indoor));
                 }
-                while(queue.Count>0)
-                {
-                    int i=queue.Dequeue(),x=i%size,y=i/size;
-                    Add(x-1,y); Add(x+1,y); Add(x,y-1); Add(x,y+1);
-                }
-                // Do not silently remove the whole house when boundaries leak.
-                int indoorCount=mask.Count(v=>v);
-                int removed=region.Count(i=>mask[i]);
-                if(removed>0 && removed>=indoorCount*0.65)
-                    throw new InvalidOperationException("Outdoor label "+label+
-                        " is connected to too much indoor space. Close the separating wall boundary and retry.");
-                foreach(int i in region) mask[i]=false;
             }
+            RoomMaskRefinement.ReconcileLabels(mask,walls,size,ox,oy,iw,ih,labels);
             return true;
         }
     }
 }
-
 ~~~~
 
 ## WifiHeatMap1/ProjectStorage.cs
@@ -5408,6 +5543,13 @@ namespace WifiHeatMap1
             Point? currentRouter,
             System.Windows.Media.Imaging.BitmapSource floorPlan)
         {
+            return FindBest(width,height,walls,mapUnitsPerMeter,targetRssi,currentRouter,floorPlan,null);
+        }
+
+        internal static RouterOptimizationResult FindBest(double width,double height,
+            IReadOnlyList<WallSegment> walls,double mapUnitsPerMeter,double targetRssi,
+            Point? currentRouter,System.Windows.Media.Imaging.BitmapSource floorPlan,IndoorAreaMask? approvedMask)
+        {
             if (width <= 0 ||
                 height <= 0 ||
                 mapUnitsPerMeter <= 0)
@@ -5416,7 +5558,7 @@ namespace WifiHeatMap1
                     "Invalid floor plan or calibration.");
             }
 
-            var indoor = IndoorAreaMask.Detect(floorPlan, width, height, walls);
+            var indoor = approvedMask ?? IndoorAreaMask.Detect(floorPlan, width, height, walls);
             double aspect = width / height;
 
             int candidateColumns = Math.Clamp(
@@ -5619,7 +5761,6 @@ namespace WifiHeatMap1
         }
     }
 }
-
 ~~~~
 
 ## WifiHeatMap1/ServerProjectsWindow.xaml
@@ -8562,4 +8703,137 @@ catch (Exception ex)
 static bool Compatible(int[] dimensions, int[] expected) =>
     dimensions.Length == expected.Length &&
     dimensions.Zip(expected).All(pair => pair.First < 0 || pair.First == pair.Second);
+~~~~
+
+## WifiHeatMap1/RoomMaskRefinement.cs
+
+~~~~csharp
+using System;
+using System.Collections.Generic;
+
+namespace WifiHeatMap1
+{
+    // Pure segmentation post-processing, independently testable without WPF or ONNX.
+    internal static class RoomMaskRefinement
+    {
+        internal readonly record struct RoomEvidence(double Indoor, double Exterior, double Wall, double Peak);
+        internal readonly record struct LabelSeed(int X, int Y, bool Indoor);
+
+        internal static RoomEvidence GroupProbabilities(ReadOnlySpan<float> logits)
+        {
+            if (logits.Length != 12) throw new ArgumentException("Expected twelve room logits.");
+            double max = double.NegativeInfinity;
+            foreach (float value in logits)
+            {
+                if (!float.IsFinite(value)) throw new InvalidOperationException("Non-finite room logit.");
+                max = Math.Max(max, value);
+            }
+            double inside = 0, outside = 0, wall = 0;
+            for (int k = 0; k < logits.Length; k++)
+            {
+                double p = Math.Exp(logits[k] - max);
+                if (k == 0 || k == 1) outside += p;
+                else if (k == 2 || k == 8) wall += p;
+                else inside += p;
+            }
+            double total = inside + outside + wall;
+            return new RoomEvidence(inside / total, outside / total, wall / total, 1.0 / total);
+        }
+
+        internal static bool IsIndoor(RoomEvidence evidence) =>
+            evidence.Indoor >= 0.55 && evidence.Peak >= 0.15 && evidence.Wall < 0.40;
+
+        internal static bool IsBarrier(RoomEvidence evidence) =>
+            evidence.Wall >= 0.40;
+
+        // Recover complete bounded rooms using OCR labels, and prevent a terrace
+        // label from wiping out rooms connected through imperfect wall predictions.
+        // Unenclosed or ambiguous areas keep binary neural evidence.
+        internal static void ReconcileLabels(bool[] mask, bool[] walls, int size,
+            int ox, int oy, int iw, int ih, IReadOnlyList<LabelSeed> labels)
+        {
+            bool[] blocked = (bool[])walls.Clone();
+            bool InBounds(int x, int y) => x >= ox && x < ox + iw && y >= oy && y < oy + ih;
+            for (int y = oy; y < oy + ih; y++)
+                for (int x = ox; x < ox + iw; x++)
+                    if (walls[y*size+x])
+                        for (int dy = -1; dy <= 1; dy++)
+                            for (int dx = -1; dx <= 1; dx++)
+                                if (InBounds(x+dx,y+dy)) blocked[(y+dy)*size+x+dx] = true;
+
+            int[] componentId = new int[mask.Length];
+            Array.Fill(componentId,-1);
+            var components = new List<List<int>>();
+            var touchesEdge = new List<bool>();
+            var queue = new Queue<int>();
+            for (int y = oy; y < oy + ih; y++)
+                for (int x = ox; x < ox + iw; x++)
+                {
+                    int start = y*size+x;
+                    if (blocked[start] || componentId[start] >= 0) continue;
+                    int id = components.Count;
+                    var component = new List<int>();
+                    bool edge = false;
+                    void Add(int xx,int yy)
+                    {
+                        if (!InBounds(xx,yy)) return;
+                        int i = yy*size+xx;
+                        if (blocked[i] || componentId[i] >= 0) return;
+                        componentId[i] = id;
+                        queue.Enqueue(i);
+                    }
+                    Add(x,y);
+                    while (queue.Count > 0)
+                    {
+                        int cell = queue.Dequeue(), xx = cell % size, yy = cell / size;
+                        component.Add(cell);
+                        edge |= xx == ox || xx == ox+iw-1 || yy == oy || yy == oy+ih-1;
+                        Add(xx-1, yy); Add(xx+1, yy); Add(xx, yy-1); Add(xx, yy+1);
+                    }
+                    components.Add(component);
+                    touchesEdge.Add(edge);
+                }
+
+            var insideLabels = new int[components.Count];
+            var outsideLabels = new int[components.Count];
+            foreach (var label in labels)
+            {
+                if (!InBounds(label.X,label.Y)) continue;
+                int id = componentId[label.Y*size+label.X];
+                if (id < 0)
+                {
+                    // Text can land on a predicted icon/wall; use the nearest
+                    // open pixel, but never search across a whole room.
+                    int bestDistance = int.MaxValue;
+                    for (int dy=-4;dy<=4;dy++)
+                        for (int dx=-4;dx<=4;dx++)
+                        {
+                            int x=label.X+dx,y=label.Y+dy,dist=dx*dx+dy*dy;
+                            if (!InBounds(x,y) || dist>=bestDistance || componentId[y*size+x]<0) continue;
+                            id=componentId[y*size+x]; bestDistance=dist;
+                        }
+                }
+                if (id < 0) continue;
+                if (label.Indoor) insideLabels[id]++; else outsideLabels[id]++;
+            }
+
+            for (int id = 0; id < components.Count; id++)
+            {
+                var component = components[id];
+                // Conflicting labels signal that walls leaked. Do not flood-fill
+                // either direction; let the neural mask and manual review decide.
+                if (insideLabels[id] > 0 && outsideLabels[id] > 0) continue;
+                if (insideLabels[id] > 0 && !touchesEdge[id] &&
+                    component.Count <= iw * ih * 0.45)
+                    foreach (int cell in component) mask[cell] = true;
+                else if (outsideLabels[id] > 0 && !touchesEdge[id] &&
+                    component.Count <= iw * ih * 0.45)
+                    foreach (int cell in component) mask[cell] = false;
+                // Edge-connected outdoor areas are often huge due to open
+                // boundaries; never erase all connected rooms solely from OCR.
+            }
+            for (int i=0;i<mask.Length;i++) if (walls[i]) mask[i]=false;
+        }
+    }
+}
 ~~~~
