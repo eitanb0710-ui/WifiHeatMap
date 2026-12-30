@@ -51,3 +51,14 @@ All smoke tests passed.
 ```
 
 Scope: these tests directly exercise frame handling, login attempt limiter, session repository, SQLite user/project repositories and ownership. They do not perform a live TLS connection, actual Google token exchange, Windows Wi-Fi scanning, UI interaction, LAN deployment, PDF export, AI inference or physical RSSI accuracy testing. Those require the manual test plan.
+
+## Local ONNX compatibility result — 30 December 2026
+
+The student recovered the local original `floorplan_ai.onnx` (69,460,382 bytes), backed it up and ran ModelCheck in the Windows project after fast-forwarding main to `2d0a20f`. The supplied console screenshot shows:
+
+```text
+PASS: model opened; float image [1,3,512,512] -> finite segmentation [1,44,512,512].
+This does not establish model provenance, semantic class order or prediction accuracy.
+```
+
+**Result: PASS** for file loading, expected tensor interface and finite synthetic inference. The model is not bundled in Git. SHA-256, original checkpoint/export license, application mask and real-plan evaluation are still to be documented.
