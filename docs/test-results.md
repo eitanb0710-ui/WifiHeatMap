@@ -61,4 +61,4 @@ PASS: model opened; float image [1,3,512,512] -> finite segmentation [1,44,512,5
 This does not establish model provenance, semantic class order or prediction accuracy.
 ```
 
-**Result: PASS** for file loading, expected tensor interface and finite synthetic inference. The model is not bundled in Git. SHA-256, original checkpoint/export license, application mask and real-plan evaluation are still to be documented.
+**Result: PASS** for file loading, expected tensor interface and finite synthetic inference. The model is not bundled in Git. The installer subsequently completed successfully on the student's Windows PC (console screenshot, 30 December 2026). SHA-256 of the installed file: `230768638C5BE684006CBB52E1D204BD502EDA1450134256545161050B44B3FB`. Local installation and compatibility are verified; original checkpoint/export license, application mask and real-plan evaluation remain pending.
