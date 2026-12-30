@@ -1,6 +1,6 @@
 # נספח קוד — WiFi Heat Map
 
-Snapshot after the JARVIS remediation of 29 December 2026. Regenerate with `scripts/export-code-appendix.ps1` after changes. This contains source files only; no private keys, user databases or model weights.
+Snapshot after the JARVIS remediation of 29 December 2026 and model compatibility additions of 30 December 2026. Regenerate with `scripts/export-code-appendix.ps1` after changes. This contains source files only; no private keys, user databases or model weights.
 
 ## scripts/export-code-appendix.ps1
 
@@ -12,7 +12,7 @@ $lines = [System.Collections.Generic.List[string]]::new()
 $lines.Add('# WiFi Heat Map — Source code appendix')
 $lines.Add('')
 $lines.Add('Generated from the current checkout; includes source code, XAML and setup/test scripts only.')
-foreach ($folder in @('Shared','WifiHeatMapServer','WifiHeatMap1','scripts','tests')) {
+foreach ($folder in @('Shared','WifiHeatMapServer','WifiHeatMap1','scripts','tests','tools')) {
     $lines.Add("## $folder")
     $files = Get-ChildItem (Join-Path $root $folder) -Recurse -File |
         Where-Object { $_.Extension -in @('.cs','.xaml','.ps1','.csproj') -and $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } |
@@ -28,31 +28,75 @@ foreach ($folder in @('Shared','WifiHeatMapServer','WifiHeatMap1','scripts','tes
 }
 $lines | Set-Content -LiteralPath $OutputPath -Encoding UTF8
 Write-Host "Saved $OutputPath"
-
 ~~~~
 
 ## scripts/install-floorplan-model.ps1
 
 ~~~~powershell
-param([Parameter(Mandatory=$true)][string]$ModelPath,[string]$ExpectedSha256)
+param(
+    [Parameter(Mandatory=$true)][string]$ModelPath,
+    [string]$ExpectedSha256,
+    [string]$Source = 'Unknown - not yet verified',
+    [string]$License = 'Unknown - not yet verified',
+    [string]$ExportVersion = 'Unknown - not yet verified'
+)
 $ErrorActionPreference = 'Stop'
-$source = Get-Item -LiteralPath $ModelPath
-if ($source.Extension -ne '.onnx' -or $source.Length -eq 0) { throw 'Choose a nonempty compatible ONNX file.' }
-$hash = (Get-FileHash -LiteralPath $source.FullName -Algorithm SHA256).Hash
+$model = Get-Item -LiteralPath $ModelPath
+if ($model.PSIsContainer -or $model.Extension -ne '.onnx' -or $model.Length -eq 0) {
+    throw 'Choose a nonempty standalone ONNX file.'
+}
+$hash = (Get-FileHash -LiteralPath $model.FullName -Algorithm SHA256).Hash
 if ($ExpectedSha256 -and $hash -ne $ExpectedSha256) { throw 'Model hash does not match the expected value.' }
-$dest = Join-Path $PSScriptRoot '..\WifiHeatMap1\Models\floorplan_ai.onnx'
-$dest = [IO.Path]::GetFullPath($dest)
-if (Test-Path $dest) {
-    if ((Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash -eq $hash) {
-        Write-Host "Compatible file already installed; SHA256: $hash"
-        exit 0
-    }
+$root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$dest = Join-Path $root 'WifiHeatMap1\Models\floorplan_ai.onnx'
+$manifest = Join-Path (Split-Path -Parent $dest) 'floorplan_ai.provenance.local.json'
+if ((Test-Path -LiteralPath $dest) -and
+    (Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash -ne $hash) {
     throw 'A different model is already installed. Back it up before replacing it.'
 }
-Copy-Item -LiteralPath $source.FullName -Destination $dest
-Write-Host "Installed local model. SHA256: $hash"
-Write-Host 'Rebuild the client and test indoor detection. Model files are ignored by Git.'
 
+# Stage next to the destination so external-data dependencies cannot silently
+# pass the check from a different source folder. Only standalone models supported.
+$stageDir = Join-Path (Split-Path -Parent $dest) ('.model-check-' + [Guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $stageDir | Out-Null
+try {
+    $staged = Join-Path $stageDir 'floorplan_ai.onnx'
+    Copy-Item -LiteralPath $model.FullName -Destination $staged
+    if ((Get-FileHash -LiteralPath $staged -Algorithm SHA256).Hash -ne $hash) {
+        throw 'The copied model did not match the source hash.'
+    }
+    Write-Host 'Checking ONNX input/output and running inference...'
+    & dotnet run --project (Join-Path $root 'tools/ModelCheck/ModelCheck.csproj') --configuration Release -- $staged
+    if ($LASTEXITCODE -ne 0) { throw 'Model compatibility check failed; no model was replaced.' }
+    if (-not (Test-Path -LiteralPath $dest)) {
+        Move-Item -LiteralPath $staged -Destination $dest
+    }
+    # Keep a prior verified provenance record for the same hash unless this
+    # invocation explicitly supplies replacements.
+    $old = $null
+    if (Test-Path -LiteralPath $manifest) {
+        try { $old = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json } catch { $old = $null }
+    }
+    if ($old -and $old.sha256 -eq $hash) {
+        if (-not $PSBoundParameters.ContainsKey('Source') -and $old.source) { $Source = $old.source }
+        if (-not $PSBoundParameters.ContainsKey('License') -and $old.license) { $License = $old.license }
+        if (-not $PSBoundParameters.ContainsKey('ExportVersion') -and $old.exportVersion) { $ExportVersion = $old.exportVersion }
+    }
+    [ordered]@{
+        sha256 = $hash
+        byteLength = $model.Length
+        source = $Source
+        license = $License
+        exportVersion = $ExportVersion
+        compatibilityCheckedUtc = [DateTime]::UtcNow.ToString('o')
+        compatibility = 'Passed shape/type and finite inference check'
+        semanticAccuracy = 'Not verified'
+    } | ConvertTo-Json | Set-Content -LiteralPath $manifest -Encoding UTF8
+    Write-Host "Installed and checked local model. SHA256: $hash"
+    Write-Host 'Rebuild the client and follow docs/model-verification.md for semantic accuracy tests.'
+} finally {
+    Remove-Item -LiteralPath $stageDir -Recurse -Force
+}
 ~~~~
 
 ## scripts/setup-local-tls.ps1
@@ -8441,4 +8485,81 @@ internal sealed class UserRepository
   </ItemGroup>
 </Project>
 
+~~~~
+
+## tools/ModelCheck/ModelCheck.csproj
+
+~~~~xml
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.20.1" />
+  </ItemGroup>
+</Project>
+~~~~
+
+## tools/ModelCheck/Program.cs
+
+~~~~csharp
+using Microsoft.ML.OnnxRuntime;
+using Microsoft.ML.OnnxRuntime.Tensors;
+
+// Exercise the exact model interface used by IndoorAreaMask. This is a
+// compatibility check, not a room-classification accuracy experiment.
+if (args.Length != 1 || !File.Exists(args[0]))
+{
+    Console.Error.WriteLine("Usage: ModelCheck <existing floorplan_ai.onnx>");
+    return 2;
+}
+
+try
+{
+    const int size = 512;
+    using var session = new InferenceSession(Path.GetFullPath(args[0]));
+    if (session.InputMetadata.Count != 1 ||
+        !session.InputMetadata.TryGetValue("image", out var inputMeta) ||
+        inputMeta.ElementType != typeof(float) ||
+        !Compatible(inputMeta.Dimensions, new[] { 1, 3, size, size }))
+        throw new InvalidDataException("Expected one float RGB input named image [1,3,512,512].");
+    if (!session.OutputMetadata.TryGetValue("segmentation", out var outputMeta) ||
+        outputMeta.ElementType != typeof(float) ||
+        !Compatible(outputMeta.Dimensions, new[] { 1, 44, size, size }))
+        throw new InvalidDataException("Expected float segmentation output [1,44,512,512].");
+
+    var image = new DenseTensor<float>(new[] { 1, 3, size, size });
+    image.Buffer.Span.Fill(1f); // white pixels, normalized as in the client
+    // Add a synthetic dark outline to exercise varied inputs.
+    for (int c = 0; c < 3; c++)
+        for (int p = 64; p < 448; p++)
+        {
+            image[0,c,64,p] = image[0,c,447,p] = -1f;
+            image[0,c,p,64] = image[0,c,p,447] = -1f;
+        }
+
+    using var outputs = session.Run(new[] { NamedOnnxValue.CreateFromTensor("image", image) });
+    var result = outputs.First(v => v.Name == "segmentation").AsTensor<float>();
+    if (!result.Dimensions.SequenceEqual(new[] { 1, 44, size, size }))
+        throw new InvalidDataException("Inference returned an unexpected output shape.");
+    foreach (float value in result)
+        if (!float.IsFinite(value))
+            throw new InvalidDataException("Inference returned non-finite logits.");
+
+    Console.WriteLine("PASS: model opened; float image [1,3,512,512] -> finite segmentation [1,44,512,512].");
+    Console.WriteLine("This does not establish model provenance, semantic class order or prediction accuracy.");
+    return 0;
+}
+catch (Exception ex)
+{
+    Console.Error.WriteLine($"MODEL CHECK FAILED: {ex.Message}");
+    return 1;
+}
+
+static bool Compatible(int[] dimensions, int[] expected) =>
+    dimensions.Length == expected.Length &&
+    dimensions.Zip(expected).All(pair => pair.First < 0 || pair.First == pair.Second);
 ~~~~
