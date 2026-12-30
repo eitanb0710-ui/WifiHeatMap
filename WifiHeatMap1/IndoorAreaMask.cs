@@ -133,7 +133,7 @@ namespace WifiHeatMap1
             // An empty automatic mask can still be repaired in the preview. The
             // optimizer already rejects zero indoor receiver points.
             return new IndoorAreaMask(mask,width,height,iw,ih,ox,oy,
-                ocrAvailable ? "Neural network + room labels" : "Neural network (English OCR unavailable)", hardWalls);
+                ocrAvailable ? "Neural network + property coverage labels" : "Neural network + coverage gap repair (English OCR unavailable)", hardWalls);
         }
 
         private static bool[] RasterizeWalls(IReadOnlyList<WallSegment> walls,

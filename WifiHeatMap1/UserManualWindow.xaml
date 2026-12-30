@@ -249,7 +249,7 @@
                             <Border Style="{StaticResource Card}">
                                 <StackPanel>
                                     <TextBlock Text="Limitations" Style="{StaticResource Heading}"/>
-                                    <TextBlock Text="The optimizer uses an indoor mask from a compatible ONNX room-segmentation model with OCR-assisted outdoor exclusion, or a labeled classical fallback. It evaluates grid candidates and evolves candidate positions using selection, crossover and mutation. Detection can be imperfect; inspect the preview. Interference, furniture and mounting constraints are not modeled."
+                                    <TextBlock Text="The optimizer uses a property coverage mask from a compatible ONNX room-segmentation model with room-gap repair and OCR labels for patios, terraces and balconies, or a labeled classical fallback. All included areas have equal coverage weight; inspect and correct the estimated property boundary. It evaluates grid candidates and evolves candidate positions using selection, crossover and mutation. Detection can be imperfect; inspect the preview. Interference, furniture and mounting constraints are not modeled."
                                                Style="{StaticResource Body}"/>
                                 </StackPanel>
                             </Border>

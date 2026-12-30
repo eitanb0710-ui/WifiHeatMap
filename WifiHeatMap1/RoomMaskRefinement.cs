@@ -7,7 +7,7 @@ namespace WifiHeatMap1
     internal static class RoomMaskRefinement
     {
         internal readonly record struct RoomEvidence(double Indoor, double Exterior, double Wall, double Peak);
-        internal readonly record struct LabelSeed(int X, int Y, bool Indoor);
+        internal readonly record struct LabelSeed(int X, int Y, bool Include, bool Amenity = false);
 
         internal static RoomEvidence GroupProbabilities(ReadOnlySpan<float> logits)
         {
@@ -40,7 +40,7 @@ namespace WifiHeatMap1
         // label from wiping out rooms connected through imperfect wall predictions.
         // Unenclosed or ambiguous areas keep binary neural evidence.
         internal static void ReconcileLabels(bool[] mask, bool[] walls, int size,
-            int ox, int oy, int iw, int ih, IReadOnlyList<LabelSeed> labels)
+            int ox, int oy, int iw, int ih, IReadOnlyList<LabelSeed> labels, bool[]? excluded = null)
         {
             bool[] blocked = (bool[])walls.Clone();
             bool InBounds(int x, int y) => x >= ox && x < ox + iw && y >= oy && y < oy + ih;
@@ -104,7 +104,7 @@ namespace WifiHeatMap1
                         }
                 }
                 if (id < 0) continue;
-                if (label.Indoor) insideLabels[id]++; else outsideLabels[id]++;
+                if (label.Include) insideLabels[id]++; else outsideLabels[id]++;
             }
 
             for (int id = 0; id < components.Count; id++)
@@ -118,11 +118,138 @@ namespace WifiHeatMap1
                     foreach (int cell in component) mask[cell] = true;
                 else if (outsideLabels[id] > 0 && !touchesEdge[id] &&
                     component.Count <= iw * ih * 0.45)
-                    foreach (int cell in component) mask[cell] = false;
+                    foreach (int cell in component)
+                    {
+                        mask[cell] = false;
+                        if (excluded != null) excluded[cell] = true;
+                    }
                 // Edge-connected outdoor areas are often huge due to open
                 // boundaries; never erase all connected rooms solely from OCR.
             }
             for (int i=0;i<mask.Length;i++) if (walls[i]) mask[i]=false;
+        }
+
+        // The network predicts room types, not the property boundary. Fill
+        // supported gaps between indoor regions, then include labeled outdoor
+        // amenities inside a local envelope of reliable building evidence.
+        // Never expand every outdoor pixel or flood an image-edge component.
+        internal static void CompleteCoverage(bool[] mask, bool[] walls, int size,
+            int ox, int oy, int iw, int ih, IReadOnlyList<LabelSeed> labels, bool[]? excluded = null)
+        {
+            bool Eligible(int i) => !walls[i] && (excluded == null || !excluded[i]);
+            int minRun = Math.Max(3, iw / 120);
+            int[] left = new int[ih], right = new int[ih];
+            Array.Fill(left, -1);
+            Array.Fill(right, -1);
+            // Only sustained runs may define an outer boundary. A few isolated
+            // model pixels in a garden or pool do not set the property extent.
+            for (int row = 0; row < ih; row++)
+            {
+                int y = oy + row;
+                int start = 0;
+                while (start < iw)
+                {
+                    while (start < iw && (!mask[y * size + ox + start] ||
+                        !Eligible(y * size + ox + start))) start++;
+                    int end = start;
+                    while (end < iw && mask[y * size + ox + end] &&
+                        Eligible(y * size + ox + end)) end++;
+                    if (end - start >= minRun)
+                    {
+                        if (left[row] < 0) left[row] = ox + start;
+                        right[row] = ox + end - 1;
+                    }
+                    if (end == iw) break;
+                    start = end + 1;
+                }
+            }
+
+            // Repair gaps in the same row between supported room segments,
+            // including dining rooms misclassified as exterior. Do not connect
+            // widely separated buildings unless an amenity label supports it.
+            int horizontalGap = Math.Max(3, (int)(iw * 0.28));
+            for (int row = 0; row < ih; row++)
+            {
+                if (left[row] < 0) continue;
+                int y=oy+row, previous=-1;
+                for (int x=left[row]; x<=right[row]; x++)
+                {
+                    int i=y*size+x;
+                    if (!mask[i] || !Eligible(i)) continue;
+                    if (previous>=0 && x-previous-1<=horizontalGap)
+                        for (int xx=previous+1;xx<x;xx++)
+                            if (Eligible(y*size+xx)) mask[y*size+xx]=true;
+                    previous=x;
+                }
+            }
+
+            // Close smaller vertical holes as well; this is not unrestricted
+            // morphological dilation beyond the coverage outline.
+            int verticalGap=Math.Max(3,(int)(ih*0.12));
+            for (int x=ox;x<ox+iw;x++)
+            {
+                int previous=-1;
+                for(int y=oy;y<oy+ih;y++)
+                {
+                    int i=y*size+x;
+                    if (!mask[i] || !Eligible(i)) continue;
+                    if(previous>=0 && y-previous-1<=verticalGap)
+                        for(int yy=previous+1;yy<y;yy++)
+                            if(Eligible(yy*size+x)) mask[yy*size+x]=true;
+                    previous=y;
+                }
+            }
+
+            int radiusY=Math.Max(4,(int)Math.Ceiling(ih*0.26));
+            int marginX=Math.Max(2,(int)Math.Ceiling(iw*0.06));
+            int reachX=Math.Max(3,(int)Math.Ceiling(iw*0.18));
+
+            foreach(var label in labels)
+            {
+                if(!label.Include || !label.Amenity) continue;
+                int center=label.Y-oy;
+                if(center<0 || center>=ih || label.X<ox || label.X>=ox+iw) continue;
+                int first=Math.Max(0,center-radiusY), last=Math.Min(ih-1,center+radiusY);
+                int localLeft=int.MaxValue,localRight=int.MinValue;
+                for(int row=first;row<=last;row++)
+                    if(left[row]>=0)
+                    {
+                        localLeft=Math.Min(localLeft,left[row]);
+                        localRight=Math.Max(localRight,right[row]);
+                    }
+                if(localLeft==int.MaxValue ||
+                    label.X<localLeft-marginX || label.X>localRight+marginX) continue;
+                int amenityLeft=Math.Max(ox,Math.Max(localLeft,label.X-reachX));
+                int amenityRight=Math.Min(ox+iw-1,Math.Min(localRight,label.X+reachX));
+                // An immediately adjacent balcony/porch may extend slightly
+                // beyond the room outline, but not into unbounded surroundings.
+                amenityLeft=Math.Min(amenityLeft,label.X);
+                amenityRight=Math.Max(amenityRight,label.X);
+
+                for(int row=first;row<=last;row++)
+                {
+                    if(left[row]<0) continue; // no evidence of property at this height
+                    int from=Math.Min(left[row],amenityLeft);
+                    int to=Math.Max(right[row],amenityRight);
+                    // The label must be reasonably close to the row footprint.
+                    if(label.X<left[row]-iw*0.40 || label.X>right[row]+iw*0.55) continue;
+                    int y=oy+row;
+                    // Extend toward the amenity only, not the opposite side.
+                    if(label.X>=left[row] && label.X<=right[row])
+                    {
+                        from=left[row];
+                        to=right[row];
+                    }
+                    else if(label.X>right[row]) from=left[row];
+                    else to=right[row];
+                    for(int x=from;x<=to;x++)
+                    {
+                        int i=y*size+x;
+                        if(Eligible(i)) mask[i]=true;
+                    }
+                }
+            }
+            for(int i=0;i<mask.Length;i++) if(!Eligible(i)) mask[i]=false;
         }
     }
 }

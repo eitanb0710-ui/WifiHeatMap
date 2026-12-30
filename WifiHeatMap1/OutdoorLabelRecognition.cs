@@ -12,8 +12,11 @@ namespace WifiHeatMap1
 {
     internal static class OutdoorLabelRecognition
     {
-        private static readonly HashSet<string> OutdoorLabels = new(StringComparer.OrdinalIgnoreCase)
-        { "TERRACE", "BALCONY", "PATIO", "GARDEN", "COURTYARD", "PORCH", "DECK", "OUTDOOR" };
+        private static readonly HashSet<string> AmenityLabels = new(StringComparer.OrdinalIgnoreCase)
+        { "TERRACE", "BALCONY", "PATIO", "COURTYARD", "PORCH", "DECK", "VERANDA" };
+
+        private static readonly HashSet<string> ExcludedLabels = new(StringComparer.OrdinalIgnoreCase)
+        { "ROAD", "STREET", "SIDEWALK", "EXTERIOR", "LANDSCAPING" };
 
         private static readonly HashSet<string> IndoorLabels = new(StringComparer.OrdinalIgnoreCase)
         { "LIVING", "DINING", "KITCHEN", "BEDROOM", "BATH", "BATHROOM", "HALL", "LAUNDRY",
@@ -25,7 +28,10 @@ namespace WifiHeatMap1
         {
             var engine = OcrEngine.TryCreateFromLanguage(new Language("en-US"));
             if (engine == null)
+            {
+                RoomMaskRefinement.CompleteCoverage(mask,walls,size,ox,oy,iw,ih,Array.Empty<RoomMaskRefinement.LabelSeed>());
                 return false;
+            }
 
             double scale = Math.Min(2.0, OcrEngine.MaxImageDimension /
                 (double)Math.Max(image.PixelWidth, image.PixelHeight));
@@ -46,16 +52,19 @@ namespace WifiHeatMap1
                 foreach(var word in line.Words)
                 {
                     string label=word.Text.Trim('.',',',':',';','(',')');
-                    bool outdoor=OutdoorLabels.Contains(label), indoor=IndoorLabels.Contains(label);
-                    if(!outdoor && !indoor) continue;
+                    bool amenity=AmenityLabels.Contains(label), indoor=IndoorLabels.Contains(label);
+                    bool excluded=ExcludedLabels.Contains(label);
+                    if(!amenity && !indoor && !excluded) continue;
                     var rect=word.BoundingRect;
                     int sx=ox+(int)((rect.X+rect.Width/2)/w*iw);
                     int sy=oy+(int)((rect.Y+rect.Height/2)/h*ih);
                     if(sx>=ox && sx<ox+iw && sy>=oy && sy<oy+ih)
-                        labels.Add(new RoomMaskRefinement.LabelSeed(sx,sy,indoor));
+                        labels.Add(new RoomMaskRefinement.LabelSeed(sx,sy,indoor || amenity,amenity));
                 }
             }
-            RoomMaskRefinement.ReconcileLabels(mask,walls,size,ox,oy,iw,ih,labels);
+            var excludedMask=new bool[mask.Length];
+            RoomMaskRefinement.ReconcileLabels(mask,walls,size,ox,oy,iw,ih,labels,excludedMask);
+            RoomMaskRefinement.CompleteCoverage(mask,walls,size,ox,oy,iw,ih,labels,excludedMask);
             return true;
         }
     }

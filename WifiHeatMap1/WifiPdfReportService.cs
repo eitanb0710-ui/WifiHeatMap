@@ -576,7 +576,7 @@ namespace WifiHeatMap1
 
                             col.Item().Text(
                                 $"The program samples points across " +
-                                "detected indoor areas and counts " +
+                                "detected usable property areas (including labeled patios and terraces) and counts " +
                                 "what fraction have modeled RSSI >= " +
                                 $"{data.TargetRssi:F0} dBm. " +
                                 "Grid search and evolutionary refinement select a candidate " +
@@ -591,7 +591,7 @@ namespace WifiHeatMap1
                             col.Item().Text(
                                 "This is a simplified mathematical " +
                                 "simulation, not a certified radio survey. " +
-                                "Indoor detection can misclassify rooms and outdoor areas. " +
+                                "Property coverage detection can misclassify rooms, amenities and exterior boundaries. " +
                                 "It does not establish suitable mounting " +
                                 "positions, antenna patterns, interference, " +
                                 "furniture or channel congestion. " +

@@ -55,6 +55,36 @@ RoomMaskRefinement.ReconcileLabels(openMask,new bool[openMask.Length],maskSize,0
     new [] { new RoomMaskRefinement.LabelSeed(3,3,false) });
 Check(openMask[8*maskSize+8], "edge-connected outdoor flood cannot erase house");
 
+// Property coverage: recover a dining-room gap and include a labeled open
+// patio without turning the upper-left exterior into a coverage target.
+const int propertySize=100;
+bool[] property=new bool[propertySize*propertySize];
+bool[] propertyWalls=new bool[property.Length];
+bool[] explicitExclusion=new bool[property.Length];
+void FillProperty(int x1,int y1,int x2,int y2)
+{
+    for(int y=y1;y<=y2;y++) for(int x=x1;x<=x2;x++) property[y*propertySize+x]=true;
+}
+FillProperty(35,15,50,43); // living
+FillProperty(64,15,92,65); // kitchen / bedrooms
+FillProperty(12,56,30,92); // garage
+FillProperty(35,50,62,65); // terrace / living connection
+propertyWalls[25*propertySize+57]=true;
+explicitExclusion[82*propertySize+80]=true;
+RoomMaskRefinement.CompleteCoverage(property,propertyWalls,propertySize,0,0,100,100,
+    new [] { new RoomMaskRefinement.LabelSeed(75,78,true,true) },explicitExclusion);
+Check(property[25*propertySize+56], "dining gap recovered between indoor rooms");
+Check(property[80*propertySize+75], "labeled open patio included in property coverage");
+Check(!property[10*propertySize+10] && !property[30*propertySize+10],
+    "upper and upper-left exterior remain excluded");
+Check(!property[25*propertySize+57] && !property[82*propertySize+80],
+    "wall and explicitly excluded pixels stay excluded");
+bool[] isolatedProperty=new bool[property.Length];
+for(int y=35;y<=60;y++) for(int x=35;x<=60;x++) isolatedProperty[y*propertySize+x]=true;
+RoomMaskRefinement.CompleteCoverage(isolatedProperty,new bool[property.Length],propertySize,0,0,100,100,
+    new [] { new RoomMaskRefinement.LabelSeed(95,50,true,true) });
+Check(!isolatedProperty[50*propertySize+95], "unrelated distant outdoor label does not extend property");
+
 var limiter = new LoginAttemptLimiter();
 for (int i = 0; i < 5; i++) Check(limiter.TryBegin("limit@example.test", "address"+i), "reserve login attempt " + i);
 Check(!limiter.TryBegin("LIMIT@example.test", "different-address"), "account-wide attempt cap");

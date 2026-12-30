@@ -53,15 +53,15 @@ namespace WifiHeatMap1
                 DockPanel.SetDock(legend,Dock.Top);
                 panel.Children.Add(legend);
                 panel.Children.Add(view);
-                var window=new Window {Owner=this,Title="Indoor detection — review and correct",
+                var window=new Window {Owner=this,Title="Property coverage — review and correct",
                     Width=1100,Height=800,MinWidth=650,MinHeight=450,Content=panel};
 
                 void Refresh(string message="")
                 {
                     maskImage.Source=edited.Preview();
-                    legend.Text=edited.DetectionMode+"\nGreen = include; red = exclude. "+
+                    legend.Text=edited.DetectionMode+"\nGreen = Wi-Fi coverage area (rooms, patios and terraces); red = excluded. "+
                         (string.IsNullOrEmpty(message) ?
-                        "Review the plan. If needed, draw an indoor or outdoor polygon, apply it, then select Use this mask." : message);
+                        "Review the plan. If needed, draw an include or exclude polygon, apply it, then select Use this mask." : message);
                 }
                 void DrawCorners()
                 {
@@ -87,7 +87,7 @@ namespace WifiHeatMap1
                 void Start(bool add)
                 {
                     corners.Clear(); include=add; drawing=true; DrawCorners();
-                    Refresh("Click the corners of the "+(add?"indoor":"outdoor")+" area in order, then Apply polygon.");
+                    Refresh("Click the corners of the "+(add?"included":"excluded")+" area in order, then Apply polygon.");
                 }
                 grid.MouseLeftButtonDown+=(_,args)=>
                 {
@@ -96,8 +96,8 @@ namespace WifiHeatMap1
                     corners.Add(new Point(Math.Clamp(p.X,0,width),Math.Clamp(p.Y,0,height)));
                     DrawCorners();
                 };
-                AddButton("Include indoor polygon",()=>Start(true));
-                AddButton("Exclude outdoor polygon",()=>Start(false));
+                AddButton("Include coverage polygon",()=>Start(true));
+                AddButton("Exclude outside-property polygon",()=>Start(false));
                 AddButton("Apply polygon",()=>
                 {
                     if(corners.Count<3){Refresh("Choose at least three corners.");return;}
@@ -119,7 +119,7 @@ namespace WifiHeatMap1
                     if(corners.Count>0){Refresh("Apply or reset the unfinished polygon first.");return;}
                     _reviewedMask=edited;_reviewedMaskRevision=revision;
                     ClearSuggestion();
-                    TxtOptimizerResult.Text="Reviewed indoor mask selected. Run optimization.";
+                    TxtOptimizerResult.Text="Reviewed property coverage mask selected. Run optimization.";
                     window.DialogResult=true;
                 });
                 Refresh();
