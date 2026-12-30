@@ -1,0 +1,66 @@
+# Floor-plan AI verification and provenance
+
+## What is known
+
+The app uses ONNX Runtime 1.20.1, preprocessing a floor-plan image to float RGB [1,3,512,512], padding white, normalizing to [-1,1], and reading the named output segmentation [1,44,512,512]. The expected class order is the CubiCasa-style 21 junction, 12 room and 11 icon channels. The room classifier excludes background, outdoor, wall and railing, requires probability >= 0.70, excludes manually drawn walls and applies English OCR label exclusion when available. The optimizer uses the resulting mask; the classical fallback is explicitly labeled and is not AI.
+
+The upstream architecture is described in [CubiCasa5K](https://github.com/CubiCasa/CubiCasa5k) and [Kalervo et al. (2019)](https://arxiv.org/abs/1904.01920). An export of that model is not automatically licensed for redistribution or even compatible. No actual model file is present in the repository as of the assessment. The model must be supplied from the original local project or an independently verified, authorized source. Do not claim pretrained weights have been installed until this step has happened.
+
+## Locate the original file on Windows
+
+Run the following in Developer PowerShell. The first command searches Visual Studio repositories; the second checks the user's Documents folder if necessary.
+
+```powershell
+Get-ChildItem "$HOME\source\repos" -Filter floorplan_ai.onnx -File -Recurse -ErrorAction SilentlyContinue | Select-Object FullName,Length
+Get-ChildItem "$HOME\Documents" -Filter *.onnx -File -Recurse -ErrorAction SilentlyContinue | Select-Object FullName,Length
+```
+
+Do not upload private folders or unrelated models; select the original standalone floor-plan export. If the model refers to separate external data, contact its exporter for a self-contained ONNX export and provenance. Do not download arbitrary similarly named files.
+
+## Install and check compatibility
+
+From the repository root, in PowerShell with .NET 8 installed:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\install-floorplan-model.ps1 -ModelPath "C:\path\floorplan_ai.onnx" -Source "verified source URL/checkpoint" -License "verified model license" -ExportVersion "exporter and version"
+```
+
+The installer verifies SHA-256 (optionally against an independently known hash), loads the model, checks names/types/shapes, runs a synthetic input through inference and checks finite outputs. Only then does it install the file. It writes a local, ignored provenance record. Rebuild and run the WPF app. A passed compatibility check is not proof of semantic class order or classification accuracy. Unknown source/license values must remain explicitly unknown.
+
+To recheck an installed model:
+
+```powershell
+dotnet run --project tools/ModelCheck/ModelCheck.csproj -- WifiHeatMap1/Models/floorplan_ai.onnx
+```
+
+## Real-plan accuracy experiment (not yet performed)
+
+Use at least three authorized, de-identified floor plans with diverse geometries, including a balcony or terrace. Mark indoor reference areas independently before seeing the prediction. For each plan select at least 10 indoor and 10 outdoor test points, including near-wall and balcony locations. Avoid selecting only easy points. Record the model hash, OCR language availability, plan alias and screenshot of the mask. Run both the model and classical fallback under the same conditions; remove or move the model temporarily only in a local test clone and rebuild before the fallback test.
+
+| Metric | Definition |
+|---|---|
+| True indoor (TP) | Reference indoor and mask indoor |
+| False indoor (FP) | Reference outdoor but mask indoor |
+| True outdoor (TN) | Reference outdoor and mask excluded |
+| False outdoor (FN) | Reference indoor but mask excluded |
+| Indoor precision | TP / (TP + FP) |
+| Indoor recall | TP / (TP + FN) |
+| Indoor IoU (point-based) | TP / (TP + FP + FN) |
+| Router placement | Is recommended point in reference indoor area and not on a wall? |
+
+If a denominator is zero, report N/A. Record both results and failures; do not infer a global accuracy percentage from three plans. Ground-truth indoor/outdoor points must be chosen independently of output. Report how many outdoor points were accepted (especially terraces). Repeat with English OCR enabled, if available, and note any difference. This is a small educational validation, not professional RF certification.
+
+| Plan alias | Mode | TP | FP | TN | FN | Router indoor? | Evidence |
+|---|---|---:|---:|---:|---:|---|---|
+| A | ONNX | — | — | — | — | Pending | Pending |
+| A | Classical | — | — | — | — | Pending | Pending |
+| B | ONNX | — | — | — | — | Pending | Pending |
+| B | Classical | — | — | — | — | Pending | Pending |
+| C | ONNX | — | — | — | — | Pending | Pending |
+| C | Classical | — | — | — | — | Pending | Pending |
+
+## Model provenance record
+
+Record original download/repository/checkpoint URL, name and version, export procedure and opset if known, license of the actual weights and exported file, SHA-256 and size, expected class order, date and compatibility outcome. Keep private local paths and personal floor plans out of Git. The installer writes a local record; include a sanitized copy or the verified fields in the school submission only after they are known.
+
+Status: compatibility and real-plan evaluation pending the original model file and Windows testing.
