@@ -13,9 +13,9 @@ The supplied external assessment was generated against an older main branch. It 
 | Replay | TLS nonce, persistent consumed Google digest | Digest tests passed; live Google verification pending |
 | Wi-Fi UI freezes | Task.Run scans, in-flight guard and stale result revision | Real hardware test pending |
 | Unused files and god class | Empty/unused files removed; Dashboard split into survey/planning/project partials; RequestRouter naming updated | Further controller extraction remains a design improvement |
-| Missing AI weights | Local installer, explicit classical fallback, upstream architecture/license reference | Exact local model provenance and accuracy pending; weights not redistributed |
+| Missing AI weights | Installer runs a named-input/output and finite inference check; explicit classical fallback; provenance and accuracy procedure | Original model still required; accuracy and export license unverified; weights not redistributed |
 | Outdated manual/PDF | In-app manual and PDF algorithm explanations updated | Windows PDF visual check pending |
-| Project book missing structure | Hebrew Markdown and Word draft, TOC, header/footer, diagrams, requirements, 25 test scenarios, references, source appendix | Word rendered 16 pages; personal details, genuine photos and evidence remain |
+| Project book missing structure | Hebrew Markdown and Word draft, TOC, header/footer, diagrams, requirements, 25 test scenarios, references, source appendix, detailed algorithm walkthrough and evidence checklist | Personal details, genuine screenshots, personal reflection and manual evidence remain |
 | No automated build | Windows GitHub Actions workflow added plus local script | Windows build and all 38 smoke checks passed |
 
 Windows workflow run #2 passed with zero compiler warnings/errors and 38 recorded successful checks: [verification](test-results.md). The separate original school book (if hosted in Google Docs) has not been replaced because its exact link was not supplied. The repository Word draft is not a final 200–400 page school book. The supplied report's reflection, actual chronology and exam understanding require the student's honest input.
