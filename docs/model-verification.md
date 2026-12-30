@@ -63,4 +63,15 @@ If a denominator is zero, report N/A. Record both results and failures; do not i
 
 Record original download/repository/checkpoint URL, name and version, export procedure and opset if known, license of the actual weights and exported file, SHA-256 and size, expected class order, date and compatibility outcome. Keep private local paths and personal floor plans out of Git. The installer writes a local record; include a sanitized copy or the verified fields in the school submission only after they are known.
 
-Status: compatibility and real-plan evaluation pending the original model file and Windows testing.
+Status: compatibility passed on the student's Windows PC; real-plan evaluation and provenance remain pending.
+
+## Local ONNX compatibility result — 30 December 2026
+
+The student recovered the local original `floorplan_ai.onnx` (69,460,382 bytes), backed it up and ran ModelCheck in the Windows project after fast-forwarding main to `2d0a20f`. The supplied console screenshot shows:
+
+```text
+PASS: model opened; float image [1,3,512,512] -> finite segmentation [1,44,512,512].
+This does not establish model provenance, semantic class order or prediction accuracy.
+```
+
+**Result: PASS** for file loading, expected tensor interface and finite synthetic inference. The model is not bundled in Git. SHA-256, original checkpoint/export license, application mask and real-plan evaluation are still to be documented.
